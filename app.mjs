@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {defaults,parameters,printMesh} from './model-config.mjs?v=2.9';
+import {defaults,parameters,printMesh} from './model-config.mjs?v=2.10';
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
-import {stl,make3mf,bundle,layout} from './export.mjs?v=2.9';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.9';
-import {drawings} from './hardware-drawings.mjs?v=2.9';
-import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.9';
+import {stl,make3mf,bundle,layout} from './export.mjs?v=2.10';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.10';
+import {drawings} from './hardware-drawings.mjs?v=2.10';
+import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.10';
 const $=id=>document.getElementById(id);
 const STATIC_ONLY=false; // true in the generated public build
 let config={...defaults},model=null,worker=null,debounce=null,view='closed',angle=0,press=0,autoCam=false,animation=null,stale=true,renderError=null,platePlan=null,plateIndex=0,sendBusy=false,epoch=0,requestAbort=null,workerReady=false,workerPending=null,cache=new Map(),lastShapeKey='',renderMs=0;
@@ -86,7 +86,7 @@ function decodeModel(m){
 function warmFallback(req,params,start){
  workerPending={req,params,start};if(worker&&workerReady){worker.postMessage({request:req,params});return;}
  if(worker)return;
- try{worker=new Worker('./worker.mjs?v=2.9',{type:'module'});}catch(e){return mainFallback(req,params,start);}
+ try{worker=new Worker('./worker.mjs?v=2.10',{type:'module'});}catch(e){return mainFallback(req,params,start);}
  const timer=setTimeout(()=>{if(!workerReady&&workerPending){const w=workerPending;worker.terminate();worker=null;workerPending=null;mainFallback(w.req,w.params,w.start);}},4000);
  worker.onmessage=e=>{if(e.data.ready){clearTimeout(timer);workerReady=true;if(workerPending){worker.postMessage({request:workerPending.req,params:workerPending.params});}return;}
   if(e.data.request!==epoch)return;
@@ -94,7 +94,7 @@ function warmFallback(req,params,start){
  };
  worker.onerror=()=>{clearTimeout(timer);const w=workerPending;worker?.terminate();worker=null;workerReady=false;workerPending=null;if(w)mainFallback(w.req,w.params,w.start);};
 }
-async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.9');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
+async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.10');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
 async function build(req=++epoch){
  if(req!==epoch)return;
  try{parameters(config);}catch(e){fail(e.message);return;}
@@ -176,6 +176,10 @@ function shaft(h){
   const l=h.insertLen,r=h.insertOD/2,profile=[[1.5,-l/2],[1.94,-l/2],[1.94,-l/2+.5],[r,-l/2+.8],[r,-.3],[2.12,0],[r,.3],[r,l/2-.28],[r-.18,l/2],[1.5,l/2],[1.5,-l/2]];
   const g=new THREE.LatheGeometry(profile.map(p=>new THREE.Vector2(...p)),40);g.rotateZ(-Math.PI/2);
   const brass=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:'#c6a14c',metalness:.7,roughness:.36}));brass.position.set(h.x+h.insertFace-l/2,h.y,h.z);obj.add(brass);
+ }else if(h.type==='recessed'){
+  cyl(1.5,h.len,h.x+h.headAt+h.len/2,24);cyl(2.75,3,h.x+h.headAt-1.5,32);
+  const g=new THREE.CylinderGeometry(h.nutAF/Math.sqrt(3),h.nutAF/Math.sqrt(3),h.nutHeight,6);g.rotateY(Math.PI/6);g.rotateZ(Math.PI/2);const nut=new THREE.Mesh(g,mat());nut.position.set(h.x+h.insertFace-h.seatDepth+h.nutHeight/2,h.y,h.z);obj.add(nut);
+  cyl(2.3,.8,h.x+h.insertFace-h.seatDepth+h.nutHeight-.4,24);
  }else{cyl(1.5,h.len,h.x,24);cyl(2.8,2.7,h.x-h.len/2-1.25,24);cyl(3.1,2.5,h.x+h.len/2-1.4,6);}
  return obj;
 }
@@ -217,7 +221,7 @@ function rebuildScene(reset=false){
   for(const p of shown){if(p.pose==='spring')continue;const o=meshObject(p);o.applyMatrix4(poseMat(p));group.add(o);}
   if($('showHardware').checked){
    const hardware=detailed?['hinge','pivot','strike'].map(role=>({...m.hardware.find(h=>h.role===role),x:0})):m.hardware;
-   for(const h of hardware){const o=shaft(h);if(h.role==='strike')o.applyMatrix4(poseMat({pose:'lid'}));if(sectioned)o.traverse(c=>{if(c.material)c.material.clippingPlanes=[new THREE.Plane(new THREE.Vector3(m.params.fastener==='insert'?1:-1,0,0),.02)];});group.add(o);}
+   for(const h of hardware){const o=shaft(h);if(h.role==='strike')o.applyMatrix4(poseMat({pose:'lid'}));if(sectioned)o.traverse(c=>{if(c.material)c.material.clippingPlanes=[new THREE.Plane(new THREE.Vector3(m.params.fastener!=='nyloc'?1:-1,0,0),.02)];});group.add(o);}
    for(const source of detailed?[{...m.springs[0],x:0}]:m.springs)group.add(springMesh(source));
    if(!detailed)for(const h of m.topScrews){let o=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,h.len,24).rotateX(Math.PI/2),new THREE.MeshStandardMaterial({color:'#a9abb8',metalness:.7,roughness:.35}));o.position.set(h.x,h.y,h.z+3-h.len/2);const gg=new THREE.Group();gg.add(o);gg.applyMatrix4(poseMat({pose:'top'}));group.add(gg);}
   }
@@ -245,7 +249,7 @@ function showView(v){
 }
 function validGeometry(m){
  const T=m.tests;
- return T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>0)&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:4.6)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2));
+ return T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>=(m.params.lowProfile?.4:0.001))&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:5.1)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2))&&(m.params.fastener!=='recessed'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.shoulder>=3.0&&x.tipBeyond>=.5&&x.antiRotation>.1&&x.shoulderContact>.1&&x.headGap>=.2&&x.sideGap>=.2));
 }
 function renderData(){
  const m=model,p=m.params,metrics=$('metrics').querySelectorAll('strong');
@@ -255,7 +259,7 @@ function renderData(){
  const notFit=(platePlan?.oversized||[]).map(d=>d.part);
  const allplate=platePlan?.plates.length===1;
  validation.className='validation'+(!valid||notFit.length||platePlan?.oversized.length?' bad':'');
- validation.textContent=valid?'✓ Auto-close cam, 17° push-release, 180° hinge, spring travel and both hard stops checked. Nominal striker play '+fmt(Math.max(...m.tests.resting.map(x=>x.freeTravel)),2)+' mm. '+(p.fastener==='insert'?'Insert pilots and screw clearance checked; test heat-setting on coupon. ':'')+(notFit.length?'⚠ Too large for selected bed: '+notFit.map(x=>x.name).join(', ')+'.':platePlan?.oversized.length?'Some parts do not fit with the reserved brim margin.':allplate?'All parts fit one plate.':platePlan.plates.length+' print plates planned.')+(p.baseFloor>p.floor+.01?' Base floor '+fmt(p.baseFloor)+' mm for the 45° foot transition.':''):'Model failed a nominal geometry check. Modify size or clearance; export disabled.';
+ validation.textContent=valid?'✓ Auto-close cam, 17° push-release, 180° hinge, spring travel and both hard stops checked. Nominal striker play '+fmt(Math.max(...m.tests.resting.map(x=>x.freeTravel)),2)+' mm. '+(p.fastener==='insert'?'Insert pilots and screw clearance checked; test heat-setting on coupon. ':p.fastener==='recessed'?'Hex seat, anti-rotation and shoulder checked; test nut fit on coupon. ':'')+('Front projection '+fmt(Math.max(...m.tests.projection.map(x=>x.closed)),1)+' mm closed / '+fmt(Math.max(...m.tests.projection.map(x=>x.released)),1)+' mm pressed. ')+(notFit.length?'⚠ Too large for selected bed: '+notFit.map(x=>x.name).join(', ')+'.':platePlan?.oversized.length?'Some parts do not fit with the reserved brim margin.':allplate?'All parts fit one plate.':platePlan.plates.length+' print plates planned.')+(p.baseFloor>p.floor+.01?' Base floor '+fmt(p.baseFloor)+' mm for the 45° foot transition.':''):'Model failed a nominal geometry check. Modify size or clearance; export disabled.';
  if(valid&&renderError){$('viewError').hidden=false;$('viewError').textContent='3D preview unavailable. Exports remain available.';}
  const tbody=$('parts');tbody.replaceChildren();
  m.parts.forEach((part,i)=>{
@@ -265,8 +269,8 @@ function renderData(){
  });
  const bm=$('bom'),compact=$('bomCompact'),source=$('bomSource');bm.replaceChildren();compact.replaceChildren();source.replaceChildren();
  const fa=$('fastenerAssembly');fa.replaceChildren();let ft=document.createElement('b'),fp=document.createElement('p');
- ft.textContent=p.fastener==='insert'?'Heat-set pin retention':'Nyloc pin retention';
- fp.textContent=p.fastener==='insert'?'Heat-set each standard 5.7 mm brass insert from the wider ear’s outer face, flush, before assembly. Let cool; verify the passage is clear. Fit M3 × 30 screws from the opposite side, retain with removable low-strength threadlocker compatible with the mating metals only, leaving about 0.3 mm head clearance. Never clamp the moving joint. Check the actual screw shank, free rotation, preload and retention on the motion coupon.':'Fit M3 × 30 screws and Nyloc nuts; do not clamp the hinge or moving rocker. Verify free rotation and spring return.';
+ ft.textContent=p.fastener==='insert'?'Heat-set pin retention':p.fastener==='recessed'?'Recessed Nyloc pin retention':'Nyloc pin retention';
+ fp.textContent=p.fastener==='insert'?'Heat-set each standard 5.7 mm brass insert from the wider ear’s outer face, flush, before assembly. Let cool; verify the passage is clear. Fit M3 × 30 screws from the opposite side, retain with removable low-strength threadlocker compatible with the mating metals only, leaving about 0.3 mm head clearance. Never clamp the moving joint. Check the actual screw shank, free rotation, preload and retention on the motion coupon.':p.fastener==='recessed'?'Seat M3 DIN 985 nuts from the wider ear’s outer face, nylon ring facing outward. Engage M3 × 30 screw from opposite side, holding nut in the hex socket. Leave 0.3 mm head clearance: no clamp preload. Confirm at least one full thread beyond nylon and free movement on the coupon.':'Fit M3 × 30 screws and Nyloc nuts; do not clamp the hinge or moving rocker. Verify free rotation and spring return.';
  fa.append(ft,fp);
  const items=hardwareBOM(m),figures=$('bomDrawings');figures.replaceChildren();
  for(const d of drawings(m)){let card=document.createElement('article');card.className='bom-figure';let a=document.createElement('a');a.href=d.url;a.rel='noopener';a.target='_blank';a.textContent=d.title+' ↗';card.append(a);let drawing=document.createElement('img');drawing.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(d.svg);drawing.alt=d.title+' dimension drawing in mm';card.append(drawing);figures.append(card);}

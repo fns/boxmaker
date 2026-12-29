@@ -17,7 +17,7 @@ export function hardwareBOM(m){
  if(p.fastener==='insert'){
   items.push({qty:m.hardware.length,label:'CNC Kitchen M3 × 5.7 standard brass heat-set insert',url:SUPPLIERS.insert,note:'Ø4.6 mm OD; actual hole Ø4.0 nominal; '+p.insertPilot.toFixed(1)+' mm CAD pilot × 6.7 mm. Heat-set flush in wider ear before assembly.'});
   items.push({qty:1,label:'Removable low-strength metal threadlocker (e.g. LOCTITE 222, small amount)',url:SUPPLIERS.threadlocker,note:'Only on clean metal mating threads, not plastic; secure pin with 0.3 mm nominal head clearance. No clamp force.'});
- }else items.push({qty:m.hardware.length,label:'M3 self-locking nut (DIN 985)',url:SUPPLIERS.nyloc});
+ }else items.push({qty:m.hardware.length,label:'M3 self-locking nut (DIN 985)'+(p.fastener==='recessed'?' — recessed hex seat':''),url:SUPPLIERS.nyloc,note:p.fastener==='recessed'?'Nominal 5.5 mm AF × 4 mm high; CAD hex AF 5.75 × 5.2 deep. Nylon faces outward; 0.9 mm screw tip beyond nylon, 0.3 mm nominal head gap.':undefined});
  if(p.springType==='metal')items.push({qty:p.lc,label:'Ø4.5 × 10 compression spring · wire Ø0.5',url:SUPPLIERS.spring,note:'1.81 N/mm; min. working length 5.1 mm. Mateza PRUZTL 0,5x04,5-10.'});
  for(const len of [...new Set(m.topScrews.map(x=>x.len))])items.push({qty:m.topScrews.filter(x=>x.len===len).length,label:'M3 × '+len+' countersunk screw (DIN 7991)',url:len===10?SUPPLIERS.csk10:SUPPLIERS.csk12});
  if(m.topScrews.length)items.push({qty:m.topScrews.length,label:'M3 plain nut (DIN 934) — top plate only',url:SUPPLIERS.nut});

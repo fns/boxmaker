@@ -1,4 +1,4 @@
-import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.9';
+import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.10';
 const line=(x1,y1,x2,y2,ex='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${ex}/>`;
 const text=(x,y,t,ex='')=>`<text x="${x}" y="${y}" ${ex}>${t}</text>`;
 const rect=(x,y,w,h,ex='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" ${ex}/>`;
@@ -49,6 +49,15 @@ function nut(lock){
  b+=text(248,139,'M3×0.5','text-anchor="middle" class="label"')+text(111,145,lock?'DIN 985 · nylon insert':'DIN 934 · hex nut','text-anchor="middle" class="tiny"');
  return b;
 }
+function recessedSeat(){
+ const face=168,seat=105,cy=75,r=33,shaft=18;
+ let b=rect(50,cy-45,face-50,90,'class="body"')+rect(seat,cy-r,face-seat,r*2,'fill="#fffefa" stroke="#354c53" stroke-width="1.2"')+rect(50,cy-shaft,seat-50,shaft*2,'fill="#fffefa" stroke="#354c53" stroke-width="1.1"');
+ b+=rect(seat,cy-r+1,48,2*r-2,'fill="#b7c1bd" stroke="#354c53" stroke-width="1.2"')+rect(seat+36,cy-r+1,12,2*r-2,'fill="#8da9a7" stroke="#354c53" stroke-width="1.2"')+rect(50,cy-shaft,face-4-50,2*shaft,'fill="#e2e8e4" stroke="#617773" stroke-width="1"');
+ b+=line(40,cy,177,cy,'class="center"')+hd(seat,face,22,cy-r,'5.2 deep')+hd(153,164,132,cy+shaft,'0.9 tip')+text(82,146,'Solid shoulder','class="tiny" text-anchor="middle"');
+ let points=Array.from({length:6},(_,i)=>[250+40*Math.cos(i*Math.PI/3),75+40*Math.sin(i*Math.PI/3)].join(',')).join(' ');
+ b+=circ(250,75,64,'class="body"')+'<polygon points="'+points+'" fill="#fffefa" stroke="#354c53" stroke-width="1.2"/>'+circ(250,75,18,'class="body"')+vd(75-40*Math.sqrt(3)/2,75+40*Math.sqrt(3)/2,302,270,'5.75 AF')+text(250,151,'M3 DIN 985 nut 5.5 AF × 4','text-anchor="middle" class="tiny"');
+ return b;
+}
 function insert(pilot){
  const x1=75,x2=166,cy=72,rad=36.8,inside=24;
  let b=line(53,cy,190,cy,'class="center"');
@@ -72,6 +81,7 @@ export function drawings(m){
  }
  if(p.fastener==='insert')out.push({id:'m3insert',title:m.hardware.length+' × CNC Kitchen M3 × 5.7 insert',url:SUPPLIERS.insert,svg:wrap(insert(p.insertPilot),'CNC Kitchen M3 × 5.7 heat-set insert','m3insert')});
  else out.push({id:'m3nyloc',title:m.hardware.length+' × M3 Nyloc',url:SUPPLIERS.nyloc,svg:wrap(nut(true),'M3 DIN 985 lock nut','m3nyloc')});
+ if(p.fastener==='recessed')out.push({id:'m3hexseat',title:'Printed recessed hex seat · 5.75 AF × 5.2',url:SUPPLIERS.nyloc,svg:wrap(recessedSeat(),'Recessed DIN 985 hex seat and screw tip','m3hexseat')});
  if(p.springType==='metal')out.push({id:'coil',title:p.lc+' × Compression spring',url:SUPPLIERS.spring,svg:wrap(spring(),'4.5 × 10 compression spring wire 0.5','coil')});
  for(const len of [...new Set(m.topScrews.map(x=>x.len))]){
   const n=m.topScrews.filter(x=>x.len===len).length,id='csk'+len;

@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET} from './model-config.mjs?v=2.9';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.10';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -28,9 +28,11 @@ function scope(){
 export function generate(input={},verify=false){
  const p=parameters(input),s=scope(),{t,tr,rot,un,sub,inter,cube,slab,hull,loft,cylinder,xcyl,prism,sphere,orient,clear,poly,extr}=s;
  const {W,D,H,L,wall:w,floor:f,corner:r,gap,fit,nx,ny}=p, rear=-D/2,front=D/2, hingeY=rear-7.5,hingeZ=H+gap/2,lidZ=H+gap,roof=lidZ+L;
- const pivotY=front+6.2,pivotZ=H-12,strikeY=front+8.4,strikeZ=lidZ+6.4, armW=12, sideGap=fit, earW=5.8, boreR=1.5+fit/2+.1;
- const insert=p.fastener==='insert';
- const releaseAngle=17, springZ=pivotZ-9.5,plastic=p.springType==='plastic',springA=[front+(plastic?.10:.20),springZ],springB=[front+(plastic?9.20:8.60),springZ],springOD=4.5,springFree=plastic?PLASTIC.free:10,springSolid=plastic?PLASTIC.minWorking:3.75,springRate=plastic?null:1.511;
+ const lockFront=front-(p.lowProfile?.6:0);
+ const pivotY=lockFront+6.2,pivotZ=H-12,strikeY=lockFront+8.4-(p.lowProfile?1.0:0),strikeZ=lidZ+6.4, armW=12, sideGap=fit, earW=5.8, boreR=1.5+fit/2+.1;
+ const insert=p.fastener==='insert',recessed=p.fastener==='recessed',receiverMode=insert||recessed;
+ const hexPoints=(y,z,af,theta=0)=>Array.from({length:6},(_,i)=>[y+af/Math.sqrt(3)*Math.cos(i*Math.PI/3+theta),z+af/Math.sqrt(3)*Math.sin(i*Math.PI/3+theta)]);
+ const releaseAngle=17, springZ=pivotZ-9.5,plastic=p.springType==='plastic',springA=[lockFront+(plastic?.10:.20),springZ],springB=[lockFront+(plastic?9.20:8.60),springZ],springOD=4.5,springFree=plastic?PLASTIC.free:10,springSolid=plastic?PLASTIC.minWorking:3.75,springRate=plastic?null:1.511;
  const plasticSolid=(x,a,b,len=springFree)=>{
   const prof=plasticProfiles(len), pieces=prof.beams.map(q=>extr(poly(q),PLASTIC.depth,-PLASTIC.depth/2));
   // Chamfer the seating edges in Z/Y so the pads can articulate against the tilted sockets.
@@ -67,16 +69,22 @@ export function generate(input={},verify=false){
   if(receiver){
    const face=x+len/2,bevel=.4,r=p.insertPilot/2;
    barrel=un(xcyl(R,len-bevel+EPS,x-bevel/2+EPS/2,y,z),tr(rot(t(M.cylinder(bevel,R,R-bevel,48)),[0,90,0]),[face-bevel,y,z]));
-   cuts.push(tearBore(face-(HEATSET.depth-EPS)/2,y,z,HEATSET.depth+EPS,up,r));
-   cuts.push(tr(rot(t(M.cylinder(.45+EPS,r,r+.45,48)),[0,90,0]),[face-.45,y,z]));
+   if(insert){cuts.push(tearBore(face-(HEATSET.depth-EPS)/2,y,z,HEATSET.depth+EPS,up,r));
+   cuts.push(tr(rot(t(M.cylinder(.45+EPS,r,r+.45,48)),[0,90,0]),[face-.45,y,z]));}
+   else {
+    const {seatAF:af,depth}=RECESSED;
+    cuts.push(prism(hexPoints(y,z,af),face-(depth-EPS)/2,depth+EPS));
+    cuts.push(hull(prism(hexPoints(y,z,af),face-.4,EPS),prism(hexPoints(y,z,af+.45),face+EPS,EPS)));
+   }
   }
   return sub(un(barrel,wedge),cuts);
  }
  const hardware=[],insertSeats=[];
  function pinHardware(x,y,z,role,moving,left,R){
   const leftFace=-moving/2-fit-left,rightFace=leftFace+HEATSET.span;
-  if(!insert){hardware.push({x,y,z,len:30,role});return;}
+  if(!receiverMode){hardware.push({x,y,z,len:30,role});return;}
   const rec=rightFace-moving/2-fit;
+  if(recessed){const h={x,y,z,len:30,role,type:'recessed',headAt:leftFace-RECESSED.headGap,insertFace:rightFace,receiverWidth:rec,seatAF:RECESSED.seatAF,seatDepth:RECESSED.depth,nutAF:RECESSED.af,nutHeight:RECESSED.height,headGap:RECESSED.headGap,sideGap:fit,engagement:RECESSED.height,tipBeyond:RECESSED.depth-RECESSED.height-RECESSED.headGap,wallMin:R-.4-(RECESSED.seatAF+.45)/Math.sqrt(3),shoulder:rec-RECESSED.depth};hardware.push(h);insertSeats.push(h);return h;}
   const h={x,y,z,len:30,role,type:'insert',headAt:leftFace-HEATSET.headGap,insertFace:rightFace,receiverWidth:rec,pilot:p.insertPilot,seatDepth:HEATSET.depth,insertOD:HEATSET.od,insertLen:HEATSET.len,headGap:HEATSET.headGap,sideGap:fit,engagement:HEATSET.len-HEATSET.headGap,wallMin:R-.4-p.insertPilot/Math.SQRT2};
   hardware.push(h);insertSeats.push(h);
   return h;
@@ -103,7 +111,7 @@ export function generate(input={},verify=false){
     if(p.ribs){
      for(const side of [-1,1])for(const x of [-W*.31,-W*.15,W*.15,W*.31]){
       // Keep the entire hook sweep and knuckle span clear of cosmetic ribs.
-      if((side===1?p.lxs:p.hxs).some(a=>Math.abs(a-x)<(insert?20:(side===1?13:15))))continue;
+      if((side===1?p.lxs:p.hxs).some(a=>Math.abs(a-x)<(receiverMode?20:(side===1?13:15))))continue;
       arr.push(prism([[side*(D/2-.6),z+1.2],[side*(D/2+1.5),z+3.3],[side*(D/2+1.5),z+h-3.3],[side*(D/2-.6),z+h-1.2]],x,3.2));
      }
      for(const side of [-1,1])for(const y of [-D*.28,D*.28]){
@@ -123,45 +131,45 @@ export function generate(input={},verify=false){
   }
  }
  for(const x of p.hxs){
-  const centerLen=10.4, len=7.1, ofs=centerLen/2+fit+len/2,R=5.3;
+  const centerLen=10.4, len=7.1, ofs=centerLen/2+fit+len/2,R=recessed?5.8:5.3;
   const h=pinHardware(x,hingeY,hingeZ,'hinge',centerLen,len,R);
   bplus.push(ear(x-ofs,len,hingeY,hingeZ,rear,1,5.1,12.0));
-  if(insert)bplus.push(ear(x+centerLen/2+fit+h.receiverWidth/2,h.receiverWidth,hingeY,hingeZ,rear,1,R,12.0,true));
+  if(receiverMode)bplus.push(ear(x+centerLen/2+fit+h.receiverWidth/2,h.receiverWidth,hingeY,hingeZ,rear,1,R,12.0,true));
   else bplus.push(ear(x+ofs,len,hingeY,hingeZ,rear,1,5.1,12.0));
   lplus.push(ear(x,centerLen,hingeY,hingeZ,rear,-1,5.1,Math.min(12.0,L-5.2)));
  }
  let hookParts=[],springs=[],springHoles=[],plasticParts=[],boltCuts=[];
  for(const x of p.lxs){
   const offs=armW/2+sideGap+earW/2;
-  const hp=pinHardware(x,pivotY,pivotZ,'pivot',armW,earW,7.2),hs=pinHardware(x,strikeY,strikeZ,'strike',armW,earW,5.3);
-  bplus.push(ear(x-offs,earW,pivotY,pivotZ,front,1,7.2,2.1));
-  lplus.push(ear(x-offs,earW,strikeY,strikeZ,front,-1,4.7,Math.min(5,L-8)));
-  if(insert){
-   bplus.push(ear(x+armW/2+fit+hp.receiverWidth/2,hp.receiverWidth,pivotY,pivotZ,front,1,7.2,2.1,true));
-   lplus.push(ear(x+armW/2+fit+hs.receiverWidth/2,hs.receiverWidth,strikeY,strikeZ,front,-1,5.3,Math.min(5,L-8),true));
+  const hp=pinHardware(x,pivotY,pivotZ,'pivot',armW,earW,p.lowProfile?6.3:7.2),hs=pinHardware(x,strikeY,strikeZ,'strike',armW,earW,recessed?5.8:5.3);
+  bplus.push(ear(x-offs,earW,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1));
+  lplus.push(ear(x-offs,earW,strikeY,strikeZ,lockFront,-1,4.7,Math.min(5,L-8)));
+  if(receiverMode){
+   bplus.push(ear(x+armW/2+fit+hp.receiverWidth/2,hp.receiverWidth,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1,true));
+   lplus.push(ear(x+armW/2+fit+hs.receiverWidth/2,hs.receiverWidth,strikeY,strikeZ,lockFront,-1,recessed?5.8:5.3,Math.min(5,L-8),true));
   }else{
-   bplus.push(ear(x+offs,earW,pivotY,pivotZ,front,1,7.2,2.1));
-   lplus.push(ear(x+offs,earW,strikeY,strikeZ,front,-1,4.7,Math.min(5,L-8)));
+   bplus.push(ear(x+offs,earW,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1));
+   lplus.push(ear(x+offs,earW,strikeY,strikeZ,lockFront,-1,4.7,Math.min(5,L-8)));
   }
   // Self-closing rigid rocker: upper capture jaw + lower thumb button.
   const P=pivotY,Z=pivotZ,S=strikeY,T=strikeZ;
   // Positive hard stop follows the inner spine with 0.15 mm nominal clearance.
   const innerAt=z=>P+.7+(S-3.0-P-.7)*(z-(Z+6))/(T-2.5-(Z+6));
   const stopLow=Z+7.5,stopHigh=Z+9.9;
-  bplus.push(sub(prism([[front-.8,Z+1],[innerAt(stopLow)-.15,stopLow],[innerAt(stopHigh)-.15,stopHigh],[front-.8,stopHigh]],x,armW-1.2),xcyl(6.25,armW+2,x,P,Z)));
+  bplus.push(sub(prism([[lockFront-.8,Z+1],[innerAt(stopLow)-.15,stopLow],[innerAt(stopHigh)-.15,stopHigh],[lockFront-.8,stopHigh]],x,armW-1.2),xcyl(6.25,armW+2,x,P,Z)));
 
   // Paired deep spring pockets. The return spring acts below the pivot, never on the striker.
   // A root wedge reinforces the blind socket and a broad pad remains recessed behind the pivot ears.
   if(plastic){
    // Shallow keyed seat and open sides for a plastic spring's lateral bow.
-   bplus.push(cube([6.4,1.3,5.2],[x,front+.15,springZ]));
-   springHoles.push(cube([4.3,.75,3.5],[x,front+.475,springZ]));
+   bplus.push(cube([6.4,1.3,5.2],[x,lockFront+.15,springZ]));
+   springHoles.push(cube([4.3,.75,3.5],[x,lockFront+.475,springZ]));
   }else{
-   bplus.push(prism([[front-.7,springZ-4.5],[front+2.35,springZ-2.7],[front+2.35,springZ+3.1],[front-.7,springZ+3.1]],x,8));
-   springHoles.push(un(yCylinder(2.6,2.2,x,front+1.3,springZ),yCone(2.6,3.05,.5,x,front+1.9,springZ)));
+   bplus.push(prism([[lockFront-.7,springZ-4.5],[lockFront+2.35,springZ-2.7],[lockFront+2.35,springZ+3.1],[lockFront-.7,springZ+3.1]],x,8));
+   springHoles.push(un(yCylinder(2.6,2.2,x,lockFront+1.3,springZ),yCone(2.6,3.05,.5,x,lockFront+1.9,springZ)));
   }
   // Positive end-of-travel stops beside spring, not spring coil bind.
-  for(const side of [-1,1]) bplus.push(prism([[front-.7,Math.max(p.footRamp+.4,Z-16.5)],[front+2.55,Z-13.25],[front+2.55,Z-11.4],[front-.7,Z-11.4]],x+side*4.9,3.0));
+  for(const side of [-1,1]) bplus.push(prism([[lockFront-.7,Math.max(p.footRamp+.4,Z-16.5)],[lockFront+2.55,Z-13.25],[lockFront+2.55,Z-11.4],[lockFront-.7,Z-11.4]],x+side*4.9,3.0));
 
   // Asymmetric ramp: approaching striker drives the hook outward; flat roof catches the pin.
   // Trim the unused tip 1.5 mm vertically; keep the original working ramp line and add a 0.6 mm outer corner chamfer.
@@ -169,16 +177,16 @@ export function generate(input={},verify=false){
   let outline=prism([[P-3.9,Z-5.8],[P+4.4,Z-5.8],[P+6.0,Z+1.5],[S+5.0,T-4.0],[S+5.0,T+7.1],[S+4.4,T+7.7],[S+5.0-1.5*8.0/5.4,T+7.7],[S-3.0,T+3.8],[S-3.0,T-2.5],[P+.7,Z+6]],x,armW);
   const lower=prism([[P+.3,Z-13.4],[P+1.2,Z-14.0],[P+4.8,Z-14.0],[P+5.7,Z-13.1],[P+5.7,Z-5.3],[P+4.9,Z-4.5],[P+.3,Z-4.5]],x,armW);
   const button=prism([[P+.3,Z-12.8],[P+1.0,Z-13.9],[P+4.7,Z-13.9],[P+5.5,Z-13.1],[P+5.5,Z-8.3],[P+4.6,Z-7.5],[P+.3,Z-7.5 ]],x,armW);
-  let arm=un(outline,xcyl(5.95,armW,x,P,Z),lower,button);
+  let arm=un(outline,xcyl(p.lowProfile?5.25:5.95,armW,x,P,Z),lower,button);
   // Slot has flat retaining face. An easy, non-binding throat is wider below the pin.
   const slot=prism([[S-12,T-2.4],[S+.7,T-2.4],[S+2.3,T-1.5],[S+2.3,T+.85],[S+1.7,T+1.5+topGap],[S-12,T+1.5+topGap]],x,armW+2);
-  // Spring pocket cut from the paddle's inside face; closed bottom at front+8.6.
+  // Spring pocket cut from the paddle's inside face; closed bottom at lockFront+8.6.
   arm=sub(arm,slot,xcyl(boreR,armW+2,x,P,Z));
   if(plastic){
    // Broad relief pocket receives lateral expansion. Small deep keyed seat locates the end.
-   arm=sub(arm,cube([10.0,2.45,4.7],[x,front+7.45,springZ]),cube([4.3,.65,3.5],[x,front+8.875,springZ]));
+   arm=sub(arm,cube([10.0,2.45,4.7],[x,lockFront+7.45,springZ]),cube([4.3,.65,3.5],[x,lockFront+8.875,springZ]));
    plasticParts.push(plasticSolid(x,springA,[springA[0]+springFree,springZ]));
-  }else arm=sub(arm,yCylinder(2.65,2.25,x,front+7.49,springZ),yCone(3.2,2.65,.65,x,front+6.35,springZ));
+  }else arm=sub(arm,yCylinder(2.65,2.25,x,lockFront+7.49,springZ),yCone(3.2,2.65,.65,x,lockFront+6.35,springZ));
   springs.push({type:plastic?'plastic':'metal',x,a:springA,b:springB,od:springOD,free:springFree,solid:springSolid,rate:springRate,wire:.5});
   hookParts.push({s:arm,x,pivotY:P,pivotZ:Z,strikeY:S,strikeZ:T});
  }
@@ -229,7 +237,7 @@ export function generate(input={},verify=false){
  const hx=p.hxs[0],lx=p.lxs[0], bottom=Math.max(0,p.footRamp+.1,H-28.0);
  // A functional test strip, not two unconnected rail coupons: crop actual end joints,
  // translate along X only, and connect them with short flat rails at the original floor/roof.
- const couponW=insert?39:33;
+ const couponW=receiverMode?39:33;
  const cutH=cube([couponW,21,roof-bottom+2],[hx,rear-5.8,(roof+bottom)/2]);
  const cutL=cube([couponW,26,roof-bottom+2],[lx,front+6.8,(roof+bottom)/2]);
  const baseCutH=cube([couponW,21,H+gap+8-bottom],[hx,rear-5.8,(H+gap+8+bottom)/2]);
@@ -241,17 +249,20 @@ export function generate(input={},verify=false){
  const coupons=[mesh(baseJig,'V2 Base motion coupon',p.baseColor),mesh(lidJig,'V2 Lid motion coupon',p.lidColor,'lid'),mesh(hookJig,'V2 Push latch coupon',p.latchColor,'latch')];
  if(plastic)coupons.push(mesh(tr(plasticParts[0],[-lx,0,0]),'TPU bow spring coupon','#40a295','spring'));
  // True closed-solid sectional view; it is visualization only, never exported as a print part.
- const half=cube([50,D+50,H+L+40],[insert?25:-25,0,(H+L)/2]);
+ const half=cube([50,D+50,H+L+40],[receiverMode?25:-25,0,(H+L)/2]);
  const section=[mesh(inter(baseJig,half),'Base section',p.baseColor),mesh(inter(lidJig,half),'Lid section',p.lidColor,'lid'),mesh(inter(hookJig,half),'Rocker section',p.latchColor,'latch')];
- const tests={gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
+ const projections=hookParts.map(a=>({closed:Math.max(a.s.boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front,released:Math.max(orient(a.s,-releaseAngle,pivotY,pivotZ).boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front}));
+ const tests={projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
  if(verify){
  for(const h of insertSeats){
   const part=h.role==='strike'?lid:base,face=h.x+h.insertFace;
-  const pilotGauge=xcyl(h.pilot/2-.025,h.seatDepth-.04,face-h.seatDepth/2,h.y,h.z);
+  const pilotGauge=h.type==='recessed'?prism(hexPoints(h.y,h.z,h.nutAF),face-h.seatDepth+h.nutHeight/2+.02,h.nutHeight-.04):xcyl(h.pilot/2-.025,h.seatDepth-.04,face-h.seatDepth/2,h.y,h.z);
   const shaftGauge=xcyl(1.49,h.len-.04,h.x+h.headAt+h.len/2,h.y,h.z);
   const rotor=h.role==='hinge'?lid:h.role==='pivot'?hookParts.find(a=>a.x===h.x).s:null;
   const jigPart=h.role==='strike'?lidJig:baseJig;
-  tests.insertSeats.push({role:h.role,depth:h.seatDepth,wallMin:h.wallMin,receiverWidth:h.receiverWidth,engagement:h.engagement,headGap:h.headGap,sideGap:h.sideGap,pilotOverlap:inter(part,pilotGauge).volume(),couponPilotOverlap:inter(jigPart,tr(pilotGauge,[-h.x,0,0])).volume(),shaftOverlap:inter(part,shaftGauge).volume()+(rotor?inter(rotor,shaftGauge).volume():0)});
+  const antiRotation=h.type==='recessed'?inter(part,prism(hexPoints(h.y,h.z,h.nutAF,Math.PI/6),face-h.seatDepth+h.nutHeight/2,h.nutHeight-.1)).volume():null;
+  const shoulderContact=h.type==='recessed'?inter(part,prism(hexPoints(h.y,h.z,h.nutAF),face-h.seatDepth-.2,.3)).volume():null;
+  tests.insertSeats.push({antiRotation,shoulderContact,role:h.role,type:h.type,tipBeyond:h.tipBeyond,shoulder:h.shoulder,depth:h.seatDepth,wallMin:h.wallMin,receiverWidth:h.receiverWidth,engagement:h.engagement,headGap:h.headGap,sideGap:h.sideGap,pilotOverlap:inter(part,pilotGauge).volume(),couponPilotOverlap:inter(jigPart,tr(pilotGauge,[-h.x,0,0])).volume(),shaftOverlap:inter(part,shaftGauge).volume()+(rotor?inter(rotor,shaftGauge).volume():0)});
  }
  for(let a of hookParts){
   const pin=xcyl(1.5,armW+sideGap*2,a.x,strikeY,strikeZ);
