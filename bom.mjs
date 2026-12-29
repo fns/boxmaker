@@ -1,0 +1,20 @@
+export const SUPPLIERS={
+ bolt30:'https://www.svx.hu/koto-es-rogzitoelemek-csavarok-din-912/csavar-din-912-8-8-zn-m3x30_9847/',
+ nyloc:'https://www.csavarpont.hu/Onzaro-anya-M3-8-minoseg-horganyzott-Din-985',
+ csk10:'https://www.csavarpont.hu/spd/bk_s_3_10_sav/Belso-kulcsnyilasu-sullyesztett-feju-csavar-Din-79',
+ csk12:'https://www.csavarpont.hu/spd/bk_s_3_12_sav/Belso-kulcsnyilasu-sullyesztett-feju-csavar-Din-79',
+ nut:'https://shop.aluprofiltechnika.com/kotoelemek-2/anyak/din-934/m3-din-934-hatlapu-anya-horganyzott-8-as-osztaly-m3din934',
+ spring:'https://www.mateza.eu/e-shop/coil-spring-compression-d-d-4-5-0-5-mm-l-10-mm',
+ stainless:'https://www.leespring.com/compression-specific-new/433341',
+};
+export function hardwareBOM(m){
+ const p=m.params,roles={hinge:'hinge pins',pivot:'latch pivots',strike:'striker pins'},groups={};
+ for(const h of m.hardware){const k=h.role+':'+h.len;groups[k]=(groups[k]||0)+1;}
+ const items=Object.entries(groups).map(([k,n])=>{const [r,len]=k.split(':');return {qty:n,label:'M3 × '+len+' — '+roles[r]+' (DIN 912)',url:len==='30'?SUPPLIERS.bolt30:null};});
+ items.push({qty:m.hardware.length,label:'M3 self-locking nut (DIN 985)',url:SUPPLIERS.nyloc});
+ if(p.springType==='metal')items.push({qty:p.lc,label:'Ø4.5 × 10 compression spring · wire Ø0.5',url:SUPPLIERS.spring,note:'1.81 N/mm; min. working length 5.1 mm. Mateza PRUZTL 0,5x04,5-10.'});
+ for(const len of [...new Set(m.topScrews.map(x=>x.len))])items.push({qty:m.topScrews.filter(x=>x.len===len).length,label:'M3 × '+len+' countersunk screw (DIN 7991)',url:len===10?SUPPLIERS.csk10:SUPPLIERS.csk12});
+ if(m.topScrews.length)items.push({qty:m.topScrews.length,label:'M3 plain nut (DIN 934)',url:SUPPLIERS.nut});
+ return items;
+}
+export function bomText(m){return ['BoxMaker non-printed hardware BOM','AI-assisted design and development; verify physical fit and hardware before use.',...hardwareBOM(m).map(x=>x.qty+' × '+x.label+(x.url?' — '+x.url:'')+(x.note?' · '+x.note:'')),m.params.springType==='plastic'?'Printed TPU 95A spring: '+m.params.lc+' (not purchased).':'Stainless spring alternative: '+SUPPLIERS.stainless].join('\n');}

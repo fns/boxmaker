@@ -1,0 +1,91 @@
+# BoxMaker
+
+**Parametric, rugged 3D-printable storage with a real, spring-return push lock.**
+
+> **AI-assisted project.** The design, source code and technical documentation were developed with AI assistance, guided by human requirements and design feedback. Automated CAD tests do not substitute for physical validation. Independently check fit, closure, material, spring force and retention before use.
+
+BoxMaker generates separate watertight solids for the box, lid, latch and optional Gridfinity surfaces. The browser preview is interactive, and the same geometry is exported as STL or 3MF alongside laid-out print plates, fit coupons, assembly notes and dimensioned hardware drawings. The CAD checks are not a load, drop, sealing or fatigue rating.
+
+## Getting started
+
+Requirements: a current browser with WebGL and a current Node.js LTS release (with npm), plus Python 3 for the simple local web server. The main CAD runs on the browser using WebAssembly; no account or external service is required. Internet connectivity is needed once to install the pinned npm dependencies.
+
+```sh
+git clone https://github.com/fns/boxmaker.git
+cd boxmaker
+npm ci
+npm start
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser. The static server is bound to the local machine. Do not double-click index.html as a file: modules and WebAssembly need HTTP. Stop the server with Ctrl+C.
+
+The default mode needs neither PHP nor a slicer. To try the optional **native renderer** instead, stop the static server and run:
+
+```sh
+BOXMAKER_NODE="$(command -v node)" php -S 127.0.0.1:8000
+```
+
+Use a current PHP CLI with `proc_open` enabled. If the endpoint is unavailable, the browser falls back to local WebAssembly. Both servers are intended for trusted local development, not as public Internet services.
+
+On macOS, the optional slicer bridge can be installed after PrusaSlicer is installed:
+
+```sh
+./install-slicer-bridge.sh
+```
+
+For a nonstandard app location, set `BOXMAKER_PRUSASLICER_APP` to the full `.app` path before running the installer. It runs only in the signed-in user's session, accepts only the local server's exact origins on port 8000, and opens mesh-only 3MFs in PrusaSlicer without initiating slicing or printing. The bridge isn't needed for manual STL/3MF import; Windows and Linux users can simply download those files. Stop it with `launchctl bootout gui/$(id -u)/com.haromkutya.boxmaker-slicer`; remove the corresponding LaunchAgent if you no longer want login startup.
+
+Run the CAD and print-layout regression tests with `npm test`.
+
+## Static web hosting
+
+After installing dependencies, run `npm run build:static` to create a fresh `dist/` directory. Serve only that directory under your public web path. It contains the browser application, WebAssembly and third-party notices, not the native PHP renderer, installation script, local PrusaSlicer bridge, tests or git metadata. The public build never attempts to access the local bridge or native renderer; to print, download and import the selected plate manually. Configure your web server to serve `.mjs` as `text/javascript` (or `application/javascript`) and `.wasm` as `application/wasm`.
+
+## License
+
+The BoxMaker source is released under the [MIT License](LICENSE). Third-party dependencies retain their own licenses (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Dependencies are installed by npm rather than included in this repository.
+
+## Design and engineering
+
+Dependencies are pinned locally; no CDN or account. Real watertight solids, shared mesh for preview and export. Project presets saved in the browser and exportable as JSON.
+
+## V2 lock
+
+- Double shear M3 × 30 pivot and striker pins with Nyloc nuts. 12 mm thick rigid individually replaceable rocker, lower push paddle, asymmetric upper closing ramp, nearly horizontal striker capture face and two positive travel stops. Push the bottom paddle toward the box; the upper hook rotates outward. Lower the lid normally to snap the hook back over the striker. The opening force bears inward against the hard stop, not the spring.
+- One **actual steel compression spring** per lock: Ø4.5 × 10 mm nominal free size, Ø0.50 wire, closed ends. Mateza music-wire spring 1.81 N/mm (see V2.2); Lee Spring LCM050AE 02 S (1.51 N/mm) is an alternative. https://www.leespring.com/compression-specific-new/433341 and https://www.leespring.de/download/LeeSpring_25Series_EU_Eng.pdf#page=58
+- Blind opposed pockets with flared mouths and initial preload. Default nominal center-to-center seating length 8.4 mm, at 17° release 5.53 mm. Positive release stop near 17.5°, before the spring reaches solid height. Spring force calculated from catalogue rate ≈2.42 to 6.76 N for the 1.51 N/mm spring, not measured finger force. Nominal striker free travel 0.27 mm at default settings. Independent vertical clearance param (default 0.23 mm) and joint clearance.
+- Auto latch count uses one centered button up to 145 mm shell width for one-thumb release; multiple locks must be pressed together. Multiple movable rockers remain independently replaceable. Actual load and stiffness are not rated; choose the appropriate count and check retention before carrying contents.
+- Use actual M3 hardware; a partial thread screw does not guarantee a smooth 30 mm shank. Secure Nyloc nuts while keeping pivot free and axially constrained.
+
+## Manufacturing
+
+V2 Full-motion coupon: exactly three parts. The front and rear joints are cropped from the actual configured geometry, aligned along X, joined by printable rails, preserving their actual Y/Z distance and hinge/striker motion. Assemble three M3 × 30 pins and one compression spring. Test the spring return, automatic cam engagement, low free play, deliberate thumb release and gentle pull on the closed jig before printing the full box. Cycle repeatedly and inspect for binding/wear. Geometry checks are not fatigue or load certification.
+
+Unchanged: separately printable lid and base, M3 × 30 hinge, foot underside ramp, optional three Gridfinity surfaces, removable top plate and M3 countersunk hardware, dividers, rounded corners, ribs, STL/3MF exports. FDM 0.4 nozzle / 0.2 layers, ABS/ASA or PETG, 4–5 perimeters for body and 5–6 for rockers. Verify real clearances and slicer support decisions. No claim of waterproofness or drop rating.
+
+## Automated checks
+
+`node test.mjs`: twelve dimension/clearance configurations, manifold indexed topology, closed assembly, sampled 0–180° opening, 0–17° manual release, inward load-contact position, both positive stops, actual spring envelope/working length, pin and lid close-cam paths sampled down to 0.025° near snap, safe return to the stop, and full-motion coupon hinge sweep. No physical spring or printer tests performed.
+
+References surveyed in V1: https://obloid.app/tools/hinged-box ; https://alpaco.it/generators/box/ ; https://gridfinitygenerator.com/en/box .
+
+## V2.1 print workflow
+
+- Updating a parameter displays a prominent stale-preview warning and disables geometry exports until the newest generated solid passes all nominal checks. An impossible configuration keeps the last valid preview clearly marked stale.
+- Top stacking is disabled for new/reset projects. Named saved projects keep their explicit values.
+- Material selection controls brim recommendations, based on the projected area of actual first-layer faces, footprint length, narrow/tall geometry and disconnected Gridfinity feet. The plan reserves the largest recommended brim around each part (plus 2 mm on each side) so a global brim setting fits. These are conservative recommendations, not automatically applied slicer settings; inspect your material and bed adhesion.
+- Exact bed dimensions and conservative projected part envelopes, 90° placement rotation, packed individual plates, separate plan for parts exceeding the physical bed or recommended brim margin. Select any plate for STL/3MF ZIP or one plate 3MF and for direct PrusaSlicer handoff. The ZIP includes every printable plate and the brim plan.
+- Direct send: local launch agent uses **127.0.0.1:47823 only** and fixed authorized BoxMaker origins, validates bounded mesh-only 3MF without external links, saves a unique orange-tagged file to Downloads/BoxMaker - Slicer plates, and calls the existing PrusaSlicer with a new-instance request. No slicing, no profiles, no G-code, no printer commands. Other Macs require the same helper installed locally. To install, run `./install-slicer-bridge.sh` from the BoxMaker source on a Mac with existing PrusaSlicer. To stop: `launchctl bootout gui/$(id -u)/com.haromkutya.boxmaker-slicer`. The built-in PrusaSlicer links accept Printables URLs; the helper does not bypass that restriction or expose any LAN command endpoint.
+- Test: `npm test` runs twelve mechanical cases plus plate bounds, collision and completeness tests for seven printer/size/material cases with and without brim reservation.
+
+## V2.2 update
+- Exterior Gridfinity feet and top stacking OFF by default; interior pockets ON. Independent switches.
+- Native local CAD: a same-origin PHP endpoint accepts a bounded, scalar-only JSON configuration, runs a fixed native Node geometry executable, and returns validated mesh data in compact base64 arrays. No shell, external services, or public network listener. Client caches recent geometry and updates print/material/name/colors without regenerating the CAD. Persistent worker fallback if native rendering is unavailable.
+- Adaptive print plates: reserve recommended brim margin where possible, then reduce only the reservation when a physically fitting large part needs a separate plate. Recommendations remain visible. Oversized parts are explicitly selectable as unplaced, never silently dropped. TPU spring parts are on their own TPU plate.
+- Actual compression spring source: Mateza PRUZTL 0,5x04,5-10, OD 4.5 mm × L0 10 mm × wire 0.5 mm. Manufacturer catalogue k=1.81 N/mm, min working length 5.1 mm. Current nominal minimum seat separation 5.44 mm in steel mode. Product: https://www.mateza.eu/e-shop/coil-spring-compression-d-d-4-5-0-5-mm-l-10-mm ; catalogue: https://www.mateza.eu/files/product/PDF_ATT/PRUZINY_TLACNE_0,5.pdf . Lee Spring LCM050AE 02 S remains stainless alternative.
+- Optional printed TPU 95A bow spring: two curved 0.9 mm arms, free length 11 mm, 3.2 mm thickness, chamfered end pads and corresponding keyed, relieved seats. Print flat, separately from rigid shell. Nominal seat span 9.10 mm closed and 6.21 mm at release; deformed profile clearance tested with constant arc-length approximation; small intended elastomer end-contact evaluated separately. NOT a certified force/fatigue simulation. Use motion coupon and test actual preload, return, accidental release and wear. Do not print bow in rigid ABS/PLA.
+- Slicer bridge now invokes the native PrusaSlicer executable with --no-single-instance and validates the unique project's recent-file entry before success. Existing slicer project unchanged; no slicing or printer command. The displayed BOM is a grouped list of actual non-printed hardware; optional TPU spring appears as printable, not purchase.
+
+## V2.3
+
+Arbitrary rotation is on by default for print-bed placement. The planner samples real mesh convex footprints in 0.5° increments, uses conservative padded hull clearance, and tries diagonal free-corner packing. The 6×1 box fits the 250×220 mm bed on two plates with reduced brim reservation; check the displayed brim warning before slicing. Exact transforms are exported into each plate 3MF. BOM includes direct product links, dimensioned SVG hardware drawings, and downloadable copies in the print ZIP.

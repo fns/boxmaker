@@ -1,0 +1,20 @@
+{
+  "name": "boxmaker",
+  "version": "2.3.0",
+  "description": "Parametric rugged boxes and Gridfinity",
+  "scripts": {
+    "test": "node test.mjs && node test-plates.mjs",
+    "start": "python3 -m http.server 8000 --bind 127.0.0.1",
+    "build:static": "node build-static.mjs"
+  },
+  "keywords": [],
+  "author": "Három Kutya Kft.",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "fflate": "0.8.4",
+    "manifold-3d": "4.0.0",
+    "three": "0.188.0"
+  },
+  "private": true
+}

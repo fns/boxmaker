@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+*.3mf
+*.stl
+*.zip
+__pycache__/
+*.pyc
+.env
+.env.*
+npm-debug.log*
+dist/
