@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.10';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.11';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -97,12 +97,12 @@ export function generate(input={},verify=false){
  if(p.insideGrid)bplus.push(gridBlock(bf,0,false));
  if(p.feet)bplus.push(...gridPts.map(([x,y])=>foot(x,y)));
  // Short front locator pads. Sloped top; no interference at the rear hinge axis.
- const tabH=1.5,tabT=1.2;
+ const tabH=1.5,tabT=p.heightMode==='z'?.8:1.2;
  for(const x of [-(W/2-w-9),W/2-w-9]){
-  const y=front-w-p.fit-.65;
+  const y=front-w-(p.heightMode==='z'?.55:p.fit+.65);
   bplus.push(prism([[y-tabT/2,H-1.3],[y+tabT/2,H-1.3],[y+tabT/2,H+tabH-.6],[y+.1,H+tabH],[y-tabT/2,H+tabH-.6]],x,10));
   // Root reaches into the wall ring.
-  bplus.push(cube([10,1.9,1.3],[x,front-w-.2,H-.65]));
+  bplus.push(cube([10,p.heightMode==='z'?1.2:1.9,1.3],[x,front-w+(p.heightMode==='z'?.3:-.2),H-.65]));
  }
  // Shallow, support-friendly ribs terminate below the seam and above first layers.
  if(p.ribs||p.bumper){
@@ -254,6 +254,10 @@ export function generate(input={},verify=false){
  const projections=hookParts.map(a=>({closed:Math.max(a.s.boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front,released:Math.max(orient(a.s,-releaseAngle,pivotY,pivotZ).boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front}));
  const tests={projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
  if(verify){
+ if(p.heightMode==='z'){
+  const z=bf+(p.insideGrid?4.75:0),binBody=slab(nx*42-.5,ny*42-.5,3.75,z,Math.max(.02,p.binHeight-(z-bf)));
+  tests.binFit={baseOverlap:inter(base,binBody).volume(),lidOverlap:inter(lid,binBody).volume(),clearance:p.closedClearance-p.binHeight};
+ }
  for(const h of insertSeats){
   const part=h.role==='strike'?lid:base,face=h.x+h.insertFace;
   const pilotGauge=h.type==='recessed'?prism(hexPoints(h.y,h.z,h.nutAF),face-h.seatDepth+h.nutHeight/2+.02,h.nutHeight-.04):xcyl(h.pilot/2-.025,h.seatDepth-.04,face-h.seatDepth/2,h.y,h.z);

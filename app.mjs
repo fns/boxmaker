@@ -1,22 +1,29 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {defaults,parameters,printMesh} from './model-config.mjs?v=2.10';
+import {defaults,parameters,printMesh} from './model-config.mjs?v=2.11';
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
-import {stl,make3mf,bundle,layout} from './export.mjs?v=2.10';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.10';
-import {drawings} from './hardware-drawings.mjs?v=2.10';
-import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.10';
+import {stl,make3mf,bundle,layout} from './export.mjs?v=2.11';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.11';
+import {drawings} from './hardware-drawings.mjs?v=2.11';
+import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.11';
 const $=id=>document.getElementById(id);
 const STATIC_ONLY=false; // true in the generated public build
 let config={...defaults},model=null,worker=null,debounce=null,view='closed',angle=0,press=0,autoCam=false,animation=null,stale=true,renderError=null,platePlan=null,plateIndex=0,sendBusy=false,epoch=0,requestAbort=null,workerReady=false,workerPending=null,cache=new Map(),lastShapeKey='',renderMs=0;
 const keys=Object.keys(defaults);
+let lastHeightMode=defaults.heightMode;
 try{const saved=JSON.parse(localStorage.getItem('boxmaker.current')||'null');if(saved){const pristine=Object.keys(defaults).every(k=>k==='topGrid'||k==='material'||saved[k]===undefined||saved[k]===defaults[k]);if(saved._v!==5&&saved.name===defaults.name){saved.topGrid=false;saved.feet=false;}config={...defaults,...saved};}}catch{}
 const fmt=(x,n=1)=>Number(x).toFixed(n).replace(/\.0$/,'');
 const dims=a=>a.map(x=>fmt(x)).join(' × ')+' mm';
 const safe=s=>s.replace(/[^\p{L}\p{N}_. -]/gu,'_').replace(/\s+/g,'-').slice(0,65)||'BoxMaker';
-function writeConfig(c){config={...defaults,...Object.fromEntries(keys.filter(k=>Object.hasOwn(c,k)).map(k=>[k,c[k]]))};for(const k of keys){let el=$(k);if(!el)continue;if(el.type==='checkbox')el.checked=!!config[k];else el.value=config[k];}toggleMode();}
+function writeConfig(c){config={...defaults,...Object.fromEntries(keys.filter(k=>Object.hasOwn(c,k)).map(k=>[k,c[k]]))};for(const k of keys){let el=$(k);if(!el)continue;if(el.type==='checkbox')el.checked=!!config[k];else el.value=config[k];}lastHeightMode=config.heightMode;toggleMode();}
 function readConfig(){const c={};for(const k of keys){let el=$(k);c[k]=el.type==='checkbox'?el.checked:typeof defaults[k]==='number'?Number(el.value):el.value;}return c;}
-function toggleMode(){$('insertControls').hidden=$('fastener').value!=='insert';$('insertPilot').disabled=$('fastener').value!=='insert';const grid=$('mode').value==='grid';$('gridDims').hidden=!grid;$('customDims').hidden=grid;$('divX').disabled=$('insideGrid').checked;$('divY').disabled=$('insideGrid').checked;const bed=[...['bedX','bedY','bedZ'].map(k=>$(k).value)].join(',');$('printer').value=[...$('printer').options].some(o=>o.value===bed)?bed:'custom';}
+function heightControls(){
+ const mode=$('heightMode').value, z=mode==='z';$('binHeightControls').hidden=!z;$('baseH').disabled=z;
+ try{const p=parameters(readConfig());if(z)$('baseH').value=p.baseH;
+ const h=$('heightHint');h.textContent=z?`${p.binZ}U = ${fmt(p.binHeight,2)} mm including selected lip. Closed clearance: ${fmt(p.closedClearance,2)} mm from bin feet to lowest roof obstruction (${fmt(p.closedClearance-p.binHeight,2)} mm above bin).${p.baseH===24?' Minimum mechanical base height is 24 mm; extra headroom remains.':''}${p.topHardware?' Top plate hardware allowance '+fmt(p.topHardware,2)+' mm.':''}`:`Closed clearance from bin feet to lowest roof obstruction: ${fmt(p.closedClearance,2)} mm (includes lid and socket depth).`;
+ }catch(e){$('heightHint').textContent=e.message;}
+}
+function toggleMode(){heightControls();$('insertControls').hidden=$('fastener').value!=='insert';$('insertPilot').disabled=$('fastener').value!=='insert';const grid=$('mode').value==='grid';$('gridDims').hidden=!grid;$('customDims').hidden=grid;$('divX').disabled=$('insideGrid').checked;$('divY').disabled=$('insideGrid').checked;const bed=[...['bedX','bedY','bedZ'].map(k=>$(k).value)].join(',');$('printer').value=[...$('printer').options].some(o=>o.value===bed)?bed:'custom';}
 function indicate(text,kind=''){let status=$('status');status.textContent=text;status.className='pill '+kind;}
 const displayOnly=new Set(['name','material','bedX','bedY','bedZ','baseColor','lidColor','latchColor']);
 const shapeKey=c=>JSON.stringify(keys.filter(k=>!displayOnly.has(k)).map(k=>c[k]));
@@ -86,7 +93,7 @@ function decodeModel(m){
 function warmFallback(req,params,start){
  workerPending={req,params,start};if(worker&&workerReady){worker.postMessage({request:req,params});return;}
  if(worker)return;
- try{worker=new Worker('./worker.mjs?v=2.10',{type:'module'});}catch(e){return mainFallback(req,params,start);}
+ try{worker=new Worker('./worker.mjs?v=2.11',{type:'module'});}catch(e){return mainFallback(req,params,start);}
  const timer=setTimeout(()=>{if(!workerReady&&workerPending){const w=workerPending;worker.terminate();worker=null;workerPending=null;mainFallback(w.req,w.params,w.start);}},4000);
  worker.onmessage=e=>{if(e.data.ready){clearTimeout(timer);workerReady=true;if(workerPending){worker.postMessage({request:workerPending.req,params:workerPending.params});}return;}
   if(e.data.request!==epoch)return;
@@ -94,7 +101,7 @@ function warmFallback(req,params,start){
  };
  worker.onerror=()=>{clearTimeout(timer);const w=workerPending;worker?.terminate();worker=null;workerReady=false;workerPending=null;if(w)mainFallback(w.req,w.params,w.start);};
 }
-async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.10');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
+async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.11');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
 async function build(req=++epoch){
  if(req!==epoch)return;
  try{parameters(config);}catch(e){fail(e.message);return;}
@@ -249,12 +256,12 @@ function showView(v){
 }
 function validGeometry(m){
  const T=m.tests;
- return T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>=(m.params.lowProfile?.4:0.001))&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:5.1)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2))&&(m.params.fastener!=='recessed'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.shoulder>=3.0&&x.tipBeyond>=.5&&x.antiRotation>.1&&x.shoulderContact>.1&&x.headGap>=.2&&x.sideGap>=.2));
+ return (m.params.heightMode!=='z'||T.binFit&&T.binFit.baseOverlap<.05&&T.binFit.lidOverlap<.05&&T.binFit.clearance>=m.params.binClearance-.01)&&T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>=(m.params.lowProfile?.4:0.001))&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:5.1)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2))&&(m.params.fastener!=='recessed'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.shoulder>=3.0&&x.tipBeyond>=.5&&x.antiRotation>.1&&x.shoulderContact>.1&&x.headGap>=.2&&x.sideGap>=.2));
 }
 function renderData(){
  const m=model,p=m.params,metrics=$('metrics').querySelectorAll('strong');
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];for(let q of m.parts)for(let k=0;k<3;k++){min[k]=Math.min(min[k],q.bounds.min[k]);max[k]=Math.max(max[k],q.bounds.max[k]);}
- metrics[0].textContent=dims(max.map((x,i)=>x-min[i]));metrics[1].textContent=fmt(p.ix)+' × '+fmt(p.iy)+' × '+fmt(p.baseH+p.lidH)+' mm';metrics[2].textContent='≈ '+Math.round(m.parts.reduce((sum,q)=>sum+q.volume,0)*.001*({'ABS/ASA':1.08,PETG:1.27,PLA:1.24}[p.material]||1.08))+' g '+p.material+' solid';metrics[3].textContent=p.hc+' hinges · '+p.lc+(p.lc===1?' lock':' locks')+(p.fastener==='insert'?' · inserts':'');
+ metrics[0].textContent=dims(max.map((x,i)=>x-min[i]));metrics[1].textContent=fmt(p.ix)+' × '+fmt(p.iy)+' × '+fmt(p.closedClearance)+' mm';metrics[2].textContent='≈ '+Math.round(m.parts.reduce((sum,q)=>sum+q.volume,0)*.001*({'ABS/ASA':1.08,PETG:1.27,PLA:1.24}[p.material]||1.08))+' g '+p.material+' solid';metrics[3].textContent=p.hc+' hinges · '+p.lc+(p.lc===1?' lock':' locks')+(p.fastener==='insert'?' · inserts':'');
  const valid=!stale&&validGeometry(m);indicate(valid?(renderMs?'Ready · '+(renderMs/1000).toFixed(1)+'s':'Solid model ready'):'Geometry check failed',valid?'good':'bad');const validation=$('validation');
  const notFit=(platePlan?.oversized||[]).map(d=>d.part);
  const allplate=platePlan?.plates.length===1;
@@ -295,7 +302,7 @@ function renderData(){
 function download(data,name){if(stale&&!name.endsWith('.json'))return;let b=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);}
 function presets(){try{return JSON.parse(localStorage.getItem('boxmaker.presets')||'{}')}catch{return {}}}
 function refreshPresets(selected=''){let s=$('preset');s.replaceChildren(new Option('Saved projects…',''));for(let name of Object.keys(presets()).sort())s.append(new Option(name,name));s.value=selected;}
-for(let k of keys){let el=$(k);el.addEventListener('input',()=>{if(k==='insideGrid'&&el.checked){$('divX').value=0;$('divY').value=0;}schedule();});el.addEventListener('change',()=>toggleMode());}
+for(let k of keys){let el=$(k);el.addEventListener('input',()=>{if(k==='heightMode'){if(el.value==='z'&&lastHeightMode==='mm'){try{const p=parameters({...readConfig(),heightMode:'mm'});$('binZ').value=Math.max(1,Math.floor((p.closedClearance-(p.binLip?4.4:0)-p.binClearance)/7));}catch{}}lastHeightMode=el.value;}if(k==='insideGrid'&&el.checked){$('divX').value=0;$('divY').value=0;}schedule();});el.addEventListener('change',()=>toggleMode());}
 $('printer').onchange=()=>{const a=$('printer').value.split(',');if(a.length===3){for(let [i,k] of ['bedX','bedY','bedZ'].entries())$(k).value=a[i];schedule();}};
 $('reset').onclick=()=>{writeConfig(defaults);schedule();};
 $('savePreset').onclick=()=>{const name=$('name').value.trim();if(!name){$('name').focus();return;}const p=presets();p[name]=readConfig();localStorage.setItem('boxmaker.presets',JSON.stringify(p));refreshPresets(name);};
