@@ -18,4 +18,5 @@ for(const file of entries){const output=join(dest,file);mkdirSync(dirname(output
 const app=join(dest,'app.mjs'),html=join(dest,'index.html');
 writeFileSync(app,readFileSync(app,'utf8').replace('const STATIC_ONLY=false','const STATIC_ONLY=true'));
 writeFileSync(html,readFileSync(html,'utf8').replace('id="sendSlicer" class="slicer-button"','id="sendSlicer" hidden style="display:none" class="slicer-button"'));
+writeFileSync(join(dest,'.htaccess'),'AddType application/javascript .mjs\nAddType application/wasm .wasm\n');
 console.log('Public browser-only build written to dist/. Serve this directory only.');

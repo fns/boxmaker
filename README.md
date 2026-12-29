@@ -39,7 +39,7 @@ Run the CAD and print-layout regression tests with `npm test`.
 
 ## Static web hosting
 
-After installing dependencies, run `npm run build:static` to create a fresh `dist/` directory. Serve only that directory under your public web path. It contains the browser application, WebAssembly and third-party notices, not the native PHP renderer, installation script, local PrusaSlicer bridge, tests or git metadata. The public build never attempts to access the local bridge or native renderer; to print, download and import the selected plate manually. Configure your web server to serve `.mjs` as `text/javascript` (or `application/javascript`) and `.wasm` as `application/wasm`.
+After installing dependencies, run `npm run build:static` to create a fresh `dist/` directory. Serve only that directory under your public web path. It contains the browser application, WebAssembly and third-party notices, not the native PHP renderer, installation script, local PrusaSlicer bridge, tests or git metadata. The public build never attempts to access the local bridge or native renderer; to print, download and import the selected plate manually. The build includes a narrow Apache `.htaccess` with the required MIME mappings. Upload this hidden file too. It requires `mod_mime` and an override policy permitting `AddType` (normally `AllowOverride FileInfo`). If unavailable, remove the file and configure the same MIME mappings at server level: `.mjs` as `application/javascript` (or `text/javascript`) and `.wasm` as `application/wasm`.
 
 ## License
 
