@@ -136,8 +136,9 @@ export function generate(input={},verify=false){
   for(const side of [-1,1]) bplus.push(prism([[front-.7,Math.max(p.footRamp+.4,Z-16.5)],[front+2.55,Z-13.25],[front+2.55,Z-11.4],[front-.7,Z-11.4]],x+side*4.9,3.0));
 
   // Asymmetric ramp: approaching striker drives the hook outward; flat roof catches the pin.
+  // Trim the unused tip 1.5 mm vertically; keep the original working ramp line and add a 0.6 mm outer corner chamfer.
   const topGap=p.lockPlay;
-  let outline=prism([[P-3.9,Z-5.8],[P+4.4,Z-5.8],[P+6.0,Z+1.5],[S+5.0,T-4.0],[S+5.0,T+9.2],[S-3.0,T+3.8],[S-3.0,T-2.5],[P+.7,Z+6]],x,armW);
+  let outline=prism([[P-3.9,Z-5.8],[P+4.4,Z-5.8],[P+6.0,Z+1.5],[S+5.0,T-4.0],[S+5.0,T+7.1],[S+4.4,T+7.7],[S+5.0-1.5*8.0/5.4,T+7.7],[S-3.0,T+3.8],[S-3.0,T-2.5],[P+.7,Z+6]],x,armW);
   const lower=prism([[P+.3,Z-13.4],[P+1.2,Z-14.0],[P+4.8,Z-14.0],[P+5.7,Z-13.1],[P+5.7,Z-5.3],[P+4.9,Z-4.5],[P+.3,Z-4.5]],x,armW);
   const button=prism([[P+.3,Z-12.8],[P+1.0,Z-13.9],[P+4.7,Z-13.9],[P+5.5,Z-13.1],[P+5.5,Z-8.3],[P+4.6,Z-7.5],[P+.3,Z-7.5 ]],x,armW);
   let arm=un(outline,xcyl(5.95,armW,x,P,Z),lower,button);

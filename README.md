@@ -89,3 +89,7 @@ References surveyed in V1: https://obloid.app/tools/hinged-box ; https://alpaco.
 ## V2.3
 
 Arbitrary rotation is on by default for print-bed placement. The planner samples real mesh convex footprints in 0.5° increments, uses conservative padded hull clearance, and tries diagonal free-corner packing. The 6×1 box fits the 250×220 mm bed on two plates with reduced brim reservation; check the displayed brim warning before slicing. Exact transforms are exported into each plate 3MF. BOM includes direct product links, dimensioned SVG hardware drawings, and downloadable copies in the print ZIP.
+
+## V2.3.1
+
+Trimmed the rocker’s exposed upper tip by 1.5 mm and added a 0.6 mm outer chamfer without changing the working cam line or capture shoulder. All 12 CAD and 14 plate-layout regression cases pass; physical force and durability still require testing.
