@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh} from './model-config.mjs?v=2.5';
+import {defaults,parameters,printMesh,HEATSET} from './model-config.mjs?v=2.9';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -29,6 +29,7 @@ export function generate(input={},verify=false){
  const p=parameters(input),s=scope(),{t,tr,rot,un,sub,inter,cube,slab,hull,loft,cylinder,xcyl,prism,sphere,orient,clear,poly,extr}=s;
  const {W,D,H,L,wall:w,floor:f,corner:r,gap,fit,nx,ny}=p, rear=-D/2,front=D/2, hingeY=rear-7.5,hingeZ=H+gap/2,lidZ=H+gap,roof=lidZ+L;
  const pivotY=front+6.2,pivotZ=H-12,strikeY=front+8.4,strikeZ=lidZ+6.4, armW=12, sideGap=fit, earW=5.8, boreR=1.5+fit/2+.1;
+ const insert=p.fastener==='insert';
  const releaseAngle=17, springZ=pivotZ-9.5,plastic=p.springType==='plastic',springA=[front+(plastic?.10:.20),springZ],springB=[front+(plastic?9.20:8.60),springZ],springOD=4.5,springFree=plastic?PLASTIC.free:10,springSolid=plastic?PLASTIC.minWorking:3.75,springRate=plastic?null:1.511;
  const plasticSolid=(x,a,b,len=springFree)=>{
   const prof=plasticProfiles(len), pieces=prof.beams.map(q=>extr(poly(q),PLASTIC.depth,-PLASTIC.depth/2));
@@ -51,16 +52,34 @@ export function generate(input={},verify=false){
  const gx=full?W:42*nx+.8,gy=full?D:42*ny+.8,rad=full?r:Math.min(2.4,r);
  return sub(slab(gx,gy,rad,z-EPS,thick+gdepth+EPS),gridPts.map(([x,y])=>socket(x,y,z+thick)));
  };
- function tearBore(x,y,z,len,up){
-  const rr=boreR,pts=[];for(let i=0;i<=32;i++){const a=Math.PI*.25+Math.PI*1.5*i/32;pts.push([y+rr*Math.cos(a),z+up*rr*Math.sin(a)]);}
+ function tearBore(x,y,z,len,up,rr=boreR){
+  const pts=[];for(let i=0;i<=32;i++){const a=Math.PI*.25+Math.PI*1.5*i/32;pts.push([y+rr*Math.cos(a),z+up*rr*Math.sin(a)]);}
   // Use a circular pilot plus triangular 45-degree roof; minimum inscribed diameter stays circular.
   return un(xcyl(rr,len,x,y,z),prism([[y-rr/Math.SQRT2,z+up*rr/Math.SQRT2],[y,z+up*rr*Math.SQRT2],[y+rr/Math.SQRT2,z+up*rr/Math.SQRT2]],x,len));
  }
- function ear(x,len,y,z,edge,up,R,reach){
+ function ear(x,len,y,z,edge,up,R,reach,receiver=false){
   const sign=y<0?-1:1,wallY=edge-sign*.8;
   // Broad 45-degree root below barrel in print coordinates, not a floating tube.
   let wedge=prism([[wallY,z-up*(reach+R)],[y+sign*R*.94,z-up*R*.72],[y+sign*R*.92,z],[wallY,z-up*(gap/2+.12)]],x,len);
-  return sub(un(xcyl(R,len,x,y,z),wedge),tearBore(x,y,z,len+2,up));
+  // Receiver axis is horizontal on the bed: 45-degree roof, tapered entry,
+  // and a minimum 1 mm void beyond the flush insert for displaced polymer.
+  let barrel=xcyl(R,len,x,y,z),cuts=[tearBore(x,y,z,len+2,up)];
+  if(receiver){
+   const face=x+len/2,bevel=.4,r=p.insertPilot/2;
+   barrel=un(xcyl(R,len-bevel+EPS,x-bevel/2+EPS/2,y,z),tr(rot(t(M.cylinder(bevel,R,R-bevel,48)),[0,90,0]),[face-bevel,y,z]));
+   cuts.push(tearBore(face-(HEATSET.depth-EPS)/2,y,z,HEATSET.depth+EPS,up,r));
+   cuts.push(tr(rot(t(M.cylinder(.45+EPS,r,r+.45,48)),[0,90,0]),[face-.45,y,z]));
+  }
+  return sub(un(barrel,wedge),cuts);
+ }
+ const hardware=[],insertSeats=[];
+ function pinHardware(x,y,z,role,moving,left,R){
+  const leftFace=-moving/2-fit-left,rightFace=leftFace+HEATSET.span;
+  if(!insert){hardware.push({x,y,z,len:30,role});return;}
+  const rec=rightFace-moving/2-fit;
+  const h={x,y,z,len:30,role,type:'insert',headAt:leftFace-HEATSET.headGap,insertFace:rightFace,receiverWidth:rec,pilot:p.insertPilot,seatDepth:HEATSET.depth,insertOD:HEATSET.od,insertLen:HEATSET.len,headGap:HEATSET.headGap,sideGap:fit,engagement:HEATSET.len-HEATSET.headGap,wallMin:R-.4-p.insertPilot/Math.SQRT2};
+  hardware.push(h);insertSeats.push(h);
+  return h;
  }
  const bf=p.baseFloor;
  const baseOuter=p.feet?loft([[0,nx*42-.5,ny*42-.5,3.75],[p.footRamp,W,D,r],[H-p.chamfer,W,D,r],[H,W-2*p.chamfer,D-2*p.chamfer,r-p.chamfer]]):outer(0,H);
@@ -84,7 +103,7 @@ export function generate(input={},verify=false){
     if(p.ribs){
      for(const side of [-1,1])for(const x of [-W*.31,-W*.15,W*.15,W*.31]){
       // Keep the entire hook sweep and knuckle span clear of cosmetic ribs.
-      if((side===1?p.lxs:p.hxs).some(a=>Math.abs(a-x)<(side===1?13:15)))continue;
+      if((side===1?p.lxs:p.hxs).some(a=>Math.abs(a-x)<(insert?20:(side===1?13:15))))continue;
       arr.push(prism([[side*(D/2-.6),z+1.2],[side*(D/2+1.5),z+3.3],[side*(D/2+1.5),z+h-3.3],[side*(D/2-.6),z+h-1.2]],x,3.2));
      }
      for(const side of [-1,1])for(const y of [-D*.28,D*.28]){
@@ -104,16 +123,25 @@ export function generate(input={},verify=false){
   }
  }
  for(const x of p.hxs){
-  const centerLen=10.4, len=7.1, ofs=centerLen/2+fit+len/2;
-  for(const side of [-1,1])bplus.push(ear(x+side*ofs,len,hingeY,hingeZ,rear,1,5.1,12.0));
+  const centerLen=10.4, len=7.1, ofs=centerLen/2+fit+len/2,R=5.3;
+  const h=pinHardware(x,hingeY,hingeZ,'hinge',centerLen,len,R);
+  bplus.push(ear(x-ofs,len,hingeY,hingeZ,rear,1,5.1,12.0));
+  if(insert)bplus.push(ear(x+centerLen/2+fit+h.receiverWidth/2,h.receiverWidth,hingeY,hingeZ,rear,1,R,12.0,true));
+  else bplus.push(ear(x+ofs,len,hingeY,hingeZ,rear,1,5.1,12.0));
   lplus.push(ear(x,centerLen,hingeY,hingeZ,rear,-1,5.1,Math.min(12.0,L-5.2)));
  }
- let hookParts=[],hardware=[],springs=[],springHoles=[],plasticParts=[],boltCuts=[];
+ let hookParts=[],springs=[],springHoles=[],plasticParts=[],boltCuts=[];
  for(const x of p.lxs){
   const offs=armW/2+sideGap+earW/2;
-  for(const side of [-1,1]){
-   bplus.push(ear(x+side*offs,earW,pivotY,pivotZ,front,1,7.2,2.1));
-   lplus.push(ear(x+side*offs,earW,strikeY,strikeZ,front,-1,4.7,Math.min(5,L-8)));
+  const hp=pinHardware(x,pivotY,pivotZ,'pivot',armW,earW,7.2),hs=pinHardware(x,strikeY,strikeZ,'strike',armW,earW,5.3);
+  bplus.push(ear(x-offs,earW,pivotY,pivotZ,front,1,7.2,2.1));
+  lplus.push(ear(x-offs,earW,strikeY,strikeZ,front,-1,4.7,Math.min(5,L-8)));
+  if(insert){
+   bplus.push(ear(x+armW/2+fit+hp.receiverWidth/2,hp.receiverWidth,pivotY,pivotZ,front,1,7.2,2.1,true));
+   lplus.push(ear(x+armW/2+fit+hs.receiverWidth/2,hs.receiverWidth,strikeY,strikeZ,front,-1,5.3,Math.min(5,L-8),true));
+  }else{
+   bplus.push(ear(x+offs,earW,pivotY,pivotZ,front,1,7.2,2.1));
+   lplus.push(ear(x+offs,earW,strikeY,strikeZ,front,-1,4.7,Math.min(5,L-8)));
   }
   // Self-closing rigid rocker: upper capture jaw + lower thumb button.
   const P=pivotY,Z=pivotZ,S=strikeY,T=strikeZ;
@@ -152,10 +180,9 @@ export function generate(input={},verify=false){
    plasticParts.push(plasticSolid(x,springA,[springA[0]+springFree,springZ]));
   }else arm=sub(arm,yCylinder(2.65,2.25,x,front+7.49,springZ),yCone(3.2,2.65,.65,x,front+6.35,springZ));
   springs.push({type:plastic?'plastic':'metal',x,a:springA,b:springB,od:springOD,free:springFree,solid:springSolid,rate:springRate,wire:.5});
-  hardware.push({x,y:P,z:Z,len:30,role:'pivot'},{x,y:S,z:T,len:30,role:'strike'});
   hookParts.push({s:arm,x,pivotY:P,pivotZ:Z,strikeY:S,strikeZ:T});
  }
- for(const x of p.hxs)hardware.push({x,y:hingeY,z:hingeZ,len:30,role:'hinge'});
+ hardware.sort((a,b)=>(a.role==='hinge')-(b.role==='hinge'));
  base=un(base,bplus);lid=un(lid,lplus);
  if(springHoles.length)base=sub(base,springHoles);
  // Custom partitions, anchored to floor and inner shell; exclusive with the inside grid.
@@ -202,10 +229,11 @@ export function generate(input={},verify=false){
  const hx=p.hxs[0],lx=p.lxs[0], bottom=Math.max(0,p.footRamp+.1,H-28.0);
  // A functional test strip, not two unconnected rail coupons: crop actual end joints,
  // translate along X only, and connect them with short flat rails at the original floor/roof.
- const cutH=cube([33,21,roof-bottom+2],[hx,rear-5.8,(roof+bottom)/2]);
- const cutL=cube([33,26,roof-bottom+2],[lx,front+6.8,(roof+bottom)/2]);
- const baseCutH=cube([33,21,H+gap+8-bottom],[hx,rear-5.8,(H+gap+8+bottom)/2]);
- const baseCutL=cube([33,26,H+gap+8-bottom],[lx,front+6.8,(H+gap+8+bottom)/2]);
+ const couponW=insert?39:33;
+ const cutH=cube([couponW,21,roof-bottom+2],[hx,rear-5.8,(roof+bottom)/2]);
+ const cutL=cube([couponW,26,roof-bottom+2],[lx,front+6.8,(roof+bottom)/2]);
+ const baseCutH=cube([couponW,21,H+gap+8-bottom],[hx,rear-5.8,(H+gap+8+bottom)/2]);
+ const baseCutL=cube([couponW,26,H+gap+8-bottom],[lx,front+6.8,(H+gap+8+bottom)/2]);
  const trim=(solid,cut,x)=>{const cs=inter(solid,cut).decompose().sort((a,b)=>b.volume()-a.volume());for(let a of cs)t(a);return tr(cs[0],[-x,0,0]);};
  const baseJig=un(trim(base,baseCutH,hx),trim(base,baseCutL,lx),cube([17,D-1,3.2],[0,0,bottom+1.6]));
  const lidJig=un(trim(lid,cutH,hx),trim(lid,cutL,lx),cube([17,D-1,Math.min(f,3.2)],[0,0,roof-Math.min(f,3.2)/2]));
@@ -213,10 +241,18 @@ export function generate(input={},verify=false){
  const coupons=[mesh(baseJig,'V2 Base motion coupon',p.baseColor),mesh(lidJig,'V2 Lid motion coupon',p.lidColor,'lid'),mesh(hookJig,'V2 Push latch coupon',p.latchColor,'latch')];
  if(plastic)coupons.push(mesh(tr(plasticParts[0],[-lx,0,0]),'TPU bow spring coupon','#40a295','spring'));
  // True closed-solid sectional view; it is visualization only, never exported as a print part.
- const half=cube([50,D+50,H+L+40],[-25,0,(H+L)/2]);
+ const half=cube([50,D+50,H+L+40],[insert?25:-25,0,(H+L)/2]);
  const section=[mesh(inter(baseJig,half),'Base section',p.baseColor),mesh(inter(lidJig,half),'Lid section',p.lidColor,'lid'),mesh(inter(hookJig,half),'Rocker section',p.latchColor,'latch')];
- const tests={gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[]};
+ const tests={gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
  if(verify){
+ for(const h of insertSeats){
+  const part=h.role==='strike'?lid:base,face=h.x+h.insertFace;
+  const pilotGauge=xcyl(h.pilot/2-.025,h.seatDepth-.04,face-h.seatDepth/2,h.y,h.z);
+  const shaftGauge=xcyl(1.49,h.len-.04,h.x+h.headAt+h.len/2,h.y,h.z);
+  const rotor=h.role==='hinge'?lid:h.role==='pivot'?hookParts.find(a=>a.x===h.x).s:null;
+  const jigPart=h.role==='strike'?lidJig:baseJig;
+  tests.insertSeats.push({role:h.role,depth:h.seatDepth,wallMin:h.wallMin,receiverWidth:h.receiverWidth,engagement:h.engagement,headGap:h.headGap,sideGap:h.sideGap,pilotOverlap:inter(part,pilotGauge).volume(),couponPilotOverlap:inter(jigPart,tr(pilotGauge,[-h.x,0,0])).volume(),shaftOverlap:inter(part,shaftGauge).volume()+(rotor?inter(rotor,shaftGauge).volume():0)});
+ }
  for(let a of hookParts){
   const pin=xcyl(1.5,armW+sideGap*2,a.x,strikeY,strikeZ);
   tests.hookClosed.push([inter(a.s,base).volume(),inter(a.s,base).boundingBox(),inter(a.s,lid).volume(),inter(a.s,lid).boundingBox(),inter(a.s,pin).volume()]);

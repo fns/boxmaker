@@ -1,9 +1,17 @@
 import {generate,printMesh} from './geometry.mjs?v=2.5';
 import {planPlates,plateFileData,polygonsOverlap} from './plates.mjs';
-import {make3mf,bundle} from './export.mjs';
+import {make3mf,bundle,bom} from './export.mjs';
+import {hardwareBOM} from './bom.mjs';
+import {drawings} from './hardware-drawings.mjs';
+import {unzipSync,strFromU8} from 'fflate';
 import fs from 'node:fs';
-for(const opts of [{},{nx:1,ny:1,material:'PETG'},{nx:5,ny:4,bedX:250,bedY:220},{nx:3,ny:2,topGrid:true,material:'PLA'},{nx:7,ny:7,bedX:180,bedY:180},{springType:'plastic'},{nx:6,ny:1}]){
+for(const opts of [{},{nx:1,ny:1,material:'PETG'},{nx:5,ny:4,bedX:250,bedY:220},{nx:3,ny:2,topGrid:true,material:'PLA'},{nx:7,ny:7,bedX:180,bedY:180},{springType:'plastic'},{nx:6,ny:1},{fastener:'insert'},{fastener:'insert',nx:6,ny:1},{fastener:'insert',nx:5,ny:4,topGrid:true,springType:'plastic'}]){
  const m=generate(opts,true);const p=m.params;
+ if(p.fastener==='insert'){
+  const items=hardwareBOM(m),d=drawings(m),b=bom(m);
+  if(!items.some(x=>x.qty===m.hardware.length&&x.label.includes('heat-set insert')&&x.url?.includes('cnckitchen.store'))||items.some(x=>x.label.includes('self-locking nut'))||!d.some(x=>x.id==='m3insert'&&x.svg.includes('5.7 mm'))||!b.includes('head clearance'))throw Error('Insert BOM or diagram regression');
+  const z=unzipSync(bundle(m,true));if(!z['Hardware drawings/m3insert.svg']||!strFromU8(z['Assembly.txt']).includes('three CNC Kitchen M3 × 5.7 inserts'))throw Error('Insert coupon export regression');
+ }
  for(const reserveBrim of [true,false]){
  const result=planPlates(m.parts,p,{reserveBrim});const old=planPlates(m.parts,p,{reserveBrim,center:false});const used=new Set();
  if(result.plates.length!==old.plates.length||result.oversized.length!==old.oversized.length)throw Error('Centering changed packing count');

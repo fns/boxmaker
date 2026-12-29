@@ -6,7 +6,7 @@ header('Cache-Control: no-store');
 if($_SERVER['REQUEST_METHOD']!=='POST'){http_response_code(405);echo '{"error":"POST required"}';exit;}
 $body=file_get_contents('php://input',false,null,0,12001);if(strlen($body)>12000){http_response_code(413);echo '{"error":"Too large"}';exit;}
 $p=json_decode($body,true);if(!is_array($p)){http_response_code(400);echo '{"error":"Invalid JSON"}';exit;}
-$allowed=['mode','nx','ny','innerX','innerY','baseH','lidH','wall','floor','corner','chamfer','fit','lockPlay','gridFit','feet','topGrid','insideGrid','ribs','bumper','springType','hinges','latches','divX','divY','bedX','bedY','bedZ','material','baseColor','lidColor','latchColor','name'];
+$allowed=['mode','nx','ny','innerX','innerY','baseH','lidH','wall','floor','corner','chamfer','fit','lockPlay','gridFit','feet','topGrid','insideGrid','ribs','bumper','springType','fastener','insertPilot','hinges','latches','divX','divY','bedX','bedY','bedZ','material','baseColor','lidColor','latchColor','name'];
 $out=[];foreach($allowed as $key){if(isset($p[$key])&&is_scalar($p[$key]))$out[$key]=$p[$key];}
 $node=getenv('BOXMAKER_NODE') ?: '';
 if($node===''){foreach(['/opt/homebrew/bin/node','/usr/local/bin/node','/usr/bin/node'] as $candidate){if(is_file($candidate)&&is_executable($candidate)){$node=$candidate;break;}}}

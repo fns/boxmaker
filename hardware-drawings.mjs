@@ -1,4 +1,4 @@
-import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.6';
+import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.9';
 const line=(x1,y1,x2,y2,ex='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${ex}/>`;
 const text=(x,y,t,ex='')=>`<text x="${x}" y="${y}" ${ex}>${t}</text>`;
 const rect=(x,y,w,h,ex='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" ${ex}/>`;
@@ -49,13 +49,29 @@ function nut(lock){
  b+=text(248,139,'M3×0.5','text-anchor="middle" class="label"')+text(111,145,lock?'DIN 985 · nylon insert':'DIN 934 · hex nut','text-anchor="middle" class="tiny"');
  return b;
 }
+function insert(pilot){
+ const x1=75,x2=166,cy=72,rad=36.8,inside=24;
+ let b=line(53,cy,190,cy,'class="center"');
+ const points=[[x1,cy-31],[x1+8,cy-31],[x1+14,cy-rad],[x1+38,cy-rad],[x1+44,cy-33],[x1+49,cy-rad],[x2-4,cy-rad],[x2,cy-33],[x2,cy+33],[x2-4,cy+rad],[x1+49,cy+rad],[x1+44,cy+33],[x1+38,cy+rad],[x1+14,cy+rad],[x1+8,cy+31],[x1,cy+31]];
+ b+='<polygon points="'+points.map(q=>q.join(',')).join(' ')+'" fill="#d6b65c" stroke="#75591d" stroke-width="1.4"/>';
+ for(let x=x1+16;x<x1+37;x+=7)b+=line(x,cy-rad,x+5,cy+rad,'stroke="#9e7a24" stroke-width="1.2"');
+ for(let x=x1+51;x<x2-2;x+=7)b+=line(x,cy-rad,x-5,cy+rad,'stroke="#9e7a24" stroke-width="1.2"');
+ b+=rect(x1,cy-inside,x2-x1,inside*2,'fill="#fffefa" stroke="#75591d" stroke-width=".8"');
+ b+=hd(x1,x2,23,cy-rad,'5.7 mm')+vd(cy-rad,cy+rad,57,x1,'Ø4.6');
+ b+=circ(251,cy,36.8,'fill="#d6b65c" stroke="#75591d" stroke-width="1.4"')+circ(251,cy,24,'fill="#fffefa" stroke="#75591d" stroke-width="1.2"');
+ b+=line(208,cy,293,cy,'class="center"')+line(251,30,251,114,'class="center"')+text(251,123,'M3×0.5','text-anchor="middle" class="label"');
+ b+=text(160,139,'Nominal hole Ø4.0 · CAD pilot Ø'+pilot.toFixed(1)+' × 6.7 deep','text-anchor="middle" class="note"');
+ b+=text(160,151,'Flush outer face · supplier min. wall 1.6 mm','text-anchor="middle" class="tiny"');
+ return b;
+}
 export function drawings(m){
  const p=m.params,out=[];
  for(const len of [...new Set(m.hardware.map(q=>q.len))]){
   const n=m.hardware.filter(q=>q.len===len).length,id='m3cap'+len;
   out.push({id,title:n+' × M3 × '+len+' socket cap',url:SUPPLIERS.bolt30,svg:wrap(screw(len),titleSafe('M3 × '+len+' DIN 912 socket cap'),id)});
  }
- out.push({id:'m3nyloc',title:m.hardware.length+' × M3 Nyloc',url:SUPPLIERS.nyloc,svg:wrap(nut(true),'M3 DIN 985 lock nut','m3nyloc')});
+ if(p.fastener==='insert')out.push({id:'m3insert',title:m.hardware.length+' × CNC Kitchen M3 × 5.7 insert',url:SUPPLIERS.insert,svg:wrap(insert(p.insertPilot),'CNC Kitchen M3 × 5.7 heat-set insert','m3insert')});
+ else out.push({id:'m3nyloc',title:m.hardware.length+' × M3 Nyloc',url:SUPPLIERS.nyloc,svg:wrap(nut(true),'M3 DIN 985 lock nut','m3nyloc')});
  if(p.springType==='metal')out.push({id:'coil',title:p.lc+' × Compression spring',url:SUPPLIERS.spring,svg:wrap(spring(),'4.5 × 10 compression spring wire 0.5','coil')});
  for(const len of [...new Set(m.topScrews.map(x=>x.len))]){
   const n=m.topScrews.filter(x=>x.len===len).length,id='csk'+len;
