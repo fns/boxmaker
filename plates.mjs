@@ -100,7 +100,61 @@ function polygonCandidate(plate,part,brim,p){
  }
  return null;
 }
-export function planPlates(parts,p,{reserveBrim=true,arbitrary=true}={}){
+// Preserve the proven packing/angles, then improve thermal positioning without changing
+// plate count, brim allowances, or clearance. Center the combined safety envelopes
+// and compact each actual contour toward the bed center while preserving edge clearance.
+function groupBounds(entries){
+ const pts=entries.flatMap(e=>e.poly);
+ return {minX:Math.min(...pts.map(q=>q[0])),maxX:Math.max(...pts.map(q=>q[0])),minY:Math.min(...pts.map(q=>q[1])),maxY:Math.max(...pts.map(q=>q[1]))};
+}
+function centroid(poly){
+ let area2=0,x=0,y=0;
+ for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],k=a[0]*b[1]-b[0]*a[1];area2+=k;x+=(a[0]+b[0])*k;y+=(a[1]+b[1])*k;}
+ return Math.abs(area2)>1e-8?{x:x/(3*area2),y:y/(3*area2),area:Math.abs(area2)/2}:{x:poly.reduce((n,q)=>n+q[0],0)/poly.length,y:poly.reduce((n,q)=>n+q[1],0)/poly.length,area:0};
+}
+function shift(e,x,y){const dx=x-e.x,dy=y-e.y;e.poly=moved(e.poly,dx,dy);e.x=x;e.y=y;}
+function envelopeClearance(entries,p){const b=groupBounds(entries);return Math.max(0,Math.min(b.minX,b.minY,p.bedX-b.maxX,p.bedY-b.maxY));}
+function centerPlate(plate,p){
+ const entries=plate.entries,b=groupBounds(entries);
+ const dx=(p.bedX-b.minX-b.maxX)/2,dy=(p.bedY-b.minY-b.maxY)/2;
+ for(const e of entries)shift(e,e.x+dx,e.y+dy);
+ if(entries.length===1)return;
+ // The maximum achievable common clearance for this packed footprint is now known.
+ // The optimizer never gives up that clearance or any reserved brim to move a part.
+ const floor=envelopeClearance(entries,p);
+ const ordered=entries.map(e=>({e,c:centroid(e.hull)})).sort((a,b)=>b.c.area-a.c.area||a.e.index-b.e.index);
+ const grid=(lo,hi,target,current)=>{
+  const t=Math.max(lo,Math.min(hi,target)),v=new Set([lo,hi,t,current]);
+  for(let d=8;t-d>=lo||t+d<=hi;d+=8){if(t-d>=lo)v.add(t-d);if(t+d<=hi)v.add(t+d);}
+  return [...v];
+ };
+ for(let pass=0;pass<2;pass++)for(const {e,c} of ordered){
+  const margin=e.brim+2+floor,loX=margin,hiX=Math.max(loX,p.bedX-e.w-margin),loY=margin,hiY=Math.max(loY,p.bedY-e.d-margin);
+  const targetX=p.bedX/2-c.x,targetY=p.bedY/2-c.y;
+  const score=(x,y)=>((x-targetX)/p.bedX)**2+((y-targetY)/p.bedY)**2;
+  const local=e.poly.map(([x,y])=>[x-e.x,y-e.y]);
+  const others=entries.filter(f=>f!==e);
+  let best={x:e.x,y:e.y,s:score(e.x,e.y)};
+  const tryPos=(x,y)=>{
+   if(x<loX-1e-6||x>hiX+1e-6||y<loY-1e-6||y>hiY+1e-6)return false;
+   const s=score(x,y);if(s>=best.s-1e-12)return false;
+   const poly=moved(local,x,y);if(others.some(f=>polygonsOverlap(poly,f.poly)))return false;
+   best={x,y,s};return true;
+  };
+  if(best.s<1e-12)continue;
+  const xs=grid(loX,hiX,targetX,e.x),ys=grid(loY,hiY,targetY,e.y),candidates=[];
+  for(const x of xs)for(const y of ys){const s=score(x,y);if(s<best.s-1e-12)candidates.push({x,y,s});}
+  candidates.sort((a,b)=>a.s-b.s||a.x-b.x||a.y-b.y);
+  for(const v of candidates)if(tryPos(v.x,v.y))break;
+  // Refine around the coarse optimum, rather than crowding parts on an 8 mm grid.
+  for(const step of [4,2,1,.5])for(let n=0;n<3;n++){
+   const prev=best;for(const x of [-step,0,step])for(const y of [-step,0,step])if(x||y)tryPos(prev.x+x,prev.y+y);
+   if(best===prev)break;
+  }
+  shift(e,best.x,best.y);
+ }
+}
+export function planPlates(parts,p,{reserveBrim=true,arbitrary=true,center=true}={}){
  const descriptors=parts.map((part,index)=>{let br=brimAdvice(part,p);return {index,part,size:br.size,advice:br,rotations:angleOptions(part,arbitrary)};}).sort((a,b)=>Math.max(...b.size.slice(0,2))-Math.max(...a.size.slice(0,2))||b.size[0]*b.size[1]-a.size[0]*a.size[1]||a.index-b.index);
  const plates=[],oversized=[],desiredWidth=reserveBrim?Math.max(0,...descriptors.map(d=>d.advice.width)):0;
  for(const d of descriptors){
@@ -119,8 +173,8 @@ export function planPlates(parts,p,{reserveBrim=true,arbitrary=true}={}){
   target.entries.push({index:d.index,x:found.x,y:found.y,w:found.w,d:found.d,angle:found.angle,minX:found.minX,minY:found.minY,brim:found.brim,advice:d.advice,poly:found.poly,hull:found.hull});
   target.free=splitFree(target.free,found.used);
  }
- for(let i=0;i<plates.length;i++){delete plates[i].free;plates[i].number=i+1;}
- return {plates,oversized,reserveBrim,arbitrary,reservedWidth:desiredWidth,reduced:plates.filter(q=>q.reservedWidth<q.desiredWidth).map(q=>({number:q.number,width:q.reservedWidth,desired:q.desiredWidth}))};
+ for(let i=0;i<plates.length;i++){const plate=plates[i];if(center)centerPlate(plate,p);plate.edgeClearance=envelopeClearance(plate.entries,p);delete plate.free;plate.number=i+1;}
+ return {plates,oversized,reserveBrim,arbitrary,center,reservedWidth:desiredWidth,reduced:plates.filter(q=>q.reservedWidth<q.desiredWidth).map(q=>({number:q.number,width:q.reservedWidth,desired:q.desiredWidth}))};
 }
 export function plateFileData(model,plate,parts=model.parts){
  const selected=plate.entries.map(e=>parts[e.index]);

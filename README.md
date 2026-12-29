@@ -93,3 +93,7 @@ Arbitrary rotation is on by default for print-bed placement. The planner samples
 ## V2.3.1
 
 Trimmed the rocker’s exposed upper tip by 1.5 mm and added a 0.6 mm outer chamfer without changing the working cam line or capture shoulder. All 12 CAD and 14 plate-layout regression cases pass; physical force and durability still require testing.
+
+## V2.4
+
+Prefer bed center is enabled by default. After packing, center the actual brim-padded contours as a group, then compact individual parts toward the center with convex collision checks while retaining the original plate count, orientation, material separation, brim and safety clearance. Turn the option off to return to the original packing. This is a geometric placement heuristic, not a measured bed-temperature map. The exported 3MF and print plan use the same positions.

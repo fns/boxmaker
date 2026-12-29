@@ -1,6 +1,6 @@
 {
   "name": "boxmaker",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Parametric rugged boxes and Gridfinity",
   "scripts": {
     "test": "node test.mjs && node test-plates.mjs",

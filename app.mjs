@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {defaults,parameters,printMesh} from './model-config.mjs?v=2.5';
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
-import {stl,make3mf,bundle,layout} from './export.mjs?v=2.6';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.6';
+import {stl,make3mf,bundle,layout} from './export.mjs?v=2.8';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.8';
 import {drawings} from './hardware-drawings.mjs?v=2.6';
 import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.6';
 const $=id=>document.getElementById(id);
@@ -33,7 +33,7 @@ function renderState(message='',bad=false){
  const el=$('renderState');el.hidden=!message;el.textContent=message;el.classList.toggle('bad',bad);$('viewer').classList.toggle('stale',!!message&&!!model);
 }
 function recomputePlan(){
- if(!model)return;platePlan=planPlates(model.parts,model.params,{reserveBrim:$('reserveBrim').checked,arbitrary:$('arbitrary').checked});
+ if(!model)return;platePlan=planPlates(model.parts,model.params,{reserveBrim:$('reserveBrim').checked,arbitrary:$('arbitrary').checked,center:$('centerBed').checked});
  const total=platePlan.plates.length+platePlan.oversized.length;
  plateIndex=Math.max(0,Math.min(plateIndex,total-1));
  const select=$('plateSelect');select.replaceChildren();
@@ -41,7 +41,7 @@ function recomputePlan(){
  for(let i=0;i<platePlan.oversized.length;i++)select.append(new Option('⚠ Unplaced: '+platePlan.oversized[i].part.name,String(platePlan.plates.length+i)));
  select.value=String(plateIndex);const cur=currentPlate(),un=currentUnplaced(),summary=$('plateSummary');
  summary.classList.toggle('unplaced-warning',!!un||platePlan.oversized.length>0);
- summary.textContent=cur?cur.entries.map(e=>model.parts[e.index].name+(e.angle?' '+fmt(e.angle)+'°':'')).join(' · ')+' · '+cur.material+' · '+(cur.reservedWidth?cur.reservedWidth+' mm brim reserved':'no brim reserved')+(platePlan.oversized.length?' · ⚠ '+platePlan.oversized.length+' unplaced — select to view':''):un?'⚠ '+un.part.name+': '+un.reason:'No printable plate';
+ summary.textContent=cur?cur.entries.map(e=>model.parts[e.index].name+(e.angle?' '+fmt(e.angle)+'°':'')).join(' · ')+' · '+cur.material+' · '+(cur.reservedWidth?cur.reservedWidth+' mm brim reserved':'no brim reserved')+(platePlan.center?' · Center-biased':'')+' · '+fmt(cur.edgeClearance)+' mm edge reserve'+(platePlan.oversized.length?' · ⚠ '+platePlan.oversized.length+' unplaced — select to view':''):un?'⚠ '+un.part.name+': '+un.reason:'No printable plate';
  const brims=model.parts.map(p=>({part:p,advice:brimAdvice(p,model.params)})).filter(a=>a.advice.width);
  const n=$('brimNotice');n.hidden=false;
  const reduced=platePlan.reduced.length?' ⚠ '+platePlan.reduced.map(q=>'Plate '+q.number+': only '+q.width+' of recommended '+q.desired+' mm fits').join('; ')+'. Check adhesion or use a larger plate.':'';
@@ -290,12 +290,12 @@ $('deletePreset').onclick=()=>{const n=$('preset').value;if(!n)return;const p=pr
 $('exportJson').onclick=()=>download(new Blob([JSON.stringify(readConfig(),null,2)],{type:'application/json'}),safe(config.name)+'.json');
 $('importButton').onclick=()=>$('importFile').click();
 $('importFile').onchange=async()=>{try{const data=JSON.parse(await $('importFile').files[0].text());parameters({...defaults,...data});writeConfig(data);schedule();}catch(e){fail('Invalid project: '+e.message);}finally{$('importFile').value='';}};
-$('download').onclick=()=>{if(model&&!stale)download(bundle(model,false,$('reserveBrim').checked,$('arbitrary').checked),safe(config.name)+'-print-files.zip');};
-$('couponDownload').onclick=()=>{if(model&&!stale)download(bundle(model,true),safe(config.name)+'-fit-coupons.zip');};
+$('download').onclick=()=>{if(model&&!stale)download(bundle(model,false,$('reserveBrim').checked,$('arbitrary').checked,$('centerBed').checked),safe(config.name)+'-print-files.zip');};
+$('couponDownload').onclick=()=>{if(model&&!stale)download(bundle(model,true,$('reserveBrim').checked,$('arbitrary').checked,$('centerBed').checked),safe(config.name)+'-fit-coupons.zip');};
 $('plateDownload').onclick=()=>{const plate=currentPlate();if(plate&&!stale){const data=plateFileData(model,plate);download(make3mf(data.parts,data.positions),safe(config.name)+'-plate-'+plate.number+'.3mf');}};
 $('plateViewDownload').onclick=$('plateDownload').onclick;
 $('plateSelect').onchange=()=>{plateIndex=Number($('plateSelect').value);recomputePlan();drawBed();};
-$('reserveBrim').onchange=$('arbitrary').onchange=()=>{recomputePlan();if(!stale)renderData();drawBed();};
+$('reserveBrim').onchange=$('arbitrary').onchange=$('centerBed').onchange=()=>{recomputePlan();if(!stale)renderData();drawBed();};
 $('slicerNotice').onclick=()=>$('slicerNotice').hidden=true;
 $('sendSlicer').onclick=async()=>{
  if(STATIC_ONLY||stale||sendBusy||!currentPlate())return;
