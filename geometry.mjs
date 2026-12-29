@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.15';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.16';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -65,10 +65,28 @@ export function generate(input={},verify=false){
  function leadIn(x,len,y,z,rr,receiver=false){const c=.55,left=x-len/2,right=x+len/2;
   const a=tr(rot(t(M.cylinder(c+EPS,rr+c,rr,48)),[0,90,0]),[left-EPS,y,z]);
   const b=tr(rot(t(M.cylinder(c+EPS,rr,rr+c,48)),[0,90,0]),[right-c,y,z]);return receiver?[a]:[a,b];}
- function ear(x,len,y,z,edge,up,R,reach,receiver=false,rr=boreR){
+ const pivotSupport=[];
+ function ear(x,len,y,z,edge,up,R,reach,receiver=false,rr=boreR,pivot=false){
   const sign=y<0?-1:1,wallY=edge-sign*.8;
   // Broad 45-degree root below barrel in print coordinates, not a floating tube.
-  let wedge=prism([[wallY,z-up*(reach+R)],[y+sign*R*.94,z-up*R*.72],[y+sign*R*.92,z],[wallY,z-up*(gap/2+.12)]],x,len);
+  let profile=[[wallY,z-up*(reach+R)],[y+sign*R*.94,z-up*R*.72],[y+sign*R*.92,z],[wallY,z-up*(gap/2+.12)]];
+  if(pivot){
+   // Tangent to the lower-outside quadrant instead of letting the barrel
+   // protrude below the old shallow wedge. Only lower front pivot ears.
+   const angle=50,rad=angle*Math.PI/180,dy=R*Math.sin(rad);
+   const touchY=y+dy,touchZ=z-R*Math.cos(rad);
+   const rootZ=touchZ-(touchY-wallY)*Math.tan(rad);
+   const limited=p.feet&&rootZ<p.footRamp+.1;
+   if(!limited){
+    profile=[[wallY,rootZ],[touchY,touchZ],[y+R*.94,z],[wallY,z-(gap/2+.12)]];
+    if(rootZ<0&&!p.feet){
+     const bedY=touchY-touchZ/Math.tan(rad);
+     profile=[[edge-1.8,0],[bedY,0],[touchY,touchZ],[y+R*.94,z],[wallY,z-(gap/2+.12)],[edge-1.8,z-(gap/2+.12)]];
+    }
+   }
+   pivotSupport.push({x,len,y,z,R,angle:limited?null:angle,limited,innerY:wallY,innerZ:rootZ,outerY:touchY,outerZ:touchZ});
+  }
+  let wedge=prism(profile,x,len);
   // Receiver axis is horizontal on the bed: 45-degree roof, tapered entry,
   // and a minimum 1 mm void beyond the flush insert for displaced polymer.
   let barrel=xcyl(R,len,x,y,z),cuts=[tearBore(x,y,z,len+2,up,rr),...leadIn(x,len,y,z,rr,receiver)];
@@ -171,13 +189,13 @@ export function generate(input={},verify=false){
  for(const x of p.lxs){
   const offs=armW/2+sideGap+earW/2;
   const hp=pinHardware(x,pivotY,pivotZ,'pivot',armW,earW,p.lowProfile?6.3:7.2),hs=pinHardware(x,strikeY,strikeZ,'strike',armW,earW,recessed?5.8:5.3);
-  bplus.push(ear(x-offs,earW,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1));
+  bplus.push(ear(x-offs,earW,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1,false,boreR,true));
   lplus.push(ear(x-offs,earW,strikeY,strikeZ,lockFront,-1,4.7,Math.min(5,L-8),false,1.5+p.strikerClearance/2));
   if(receiverMode){
-   bplus.push(ear(x+armW/2+fit+hp.receiverWidth/2,hp.receiverWidth,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1,true));
+   bplus.push(ear(x+armW/2+fit+hp.receiverWidth/2,hp.receiverWidth,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1,true,boreR,true));
    lplus.push(ear(x+armW/2+fit+hs.receiverWidth/2,hs.receiverWidth,strikeY,strikeZ,lockFront,-1,recessed?5.8:5.3,Math.min(5,L-8),true,1.5+p.strikerClearance/2));
   }else{
-   bplus.push(ear(x+offs,earW,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1));
+   bplus.push(ear(x+offs,earW,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1,false,boreR,true));
    lplus.push(ear(x+offs,earW,strikeY,strikeZ,lockFront,-1,4.7,Math.min(5,L-8),false,1.5+p.strikerClearance/2));
   }
   // Self-closing rigid rocker: upper capture jaw + lower thumb button.
@@ -286,7 +304,7 @@ export function generate(input={},verify=false){
  const half=cube([50,D+50,H+L+40],[receiverMode?25:-25,0,(H+L)/2]);
  const section=[mesh(inter(baseJig,half),'Base section',p.baseColor),mesh(inter(lidJig,half),'Lid section',p.lidColor,'lid'),mesh(inter(hookJig,half),'Rocker section',p.latchColor,'latch')];
  const projections=hookParts.map(a=>({closed:Math.max(a.s.boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front,released:Math.max(orient(a.s,-releaseAngle,pivotY,pivotZ).boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front}));
- const tests={springSupport,projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
+ const tests={springSupport,pivotSupport,projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
  if(verify){
  // Nominal downward motion tested around rear hinge and by vertical translation.
  const downLimit=fn=>{let l=0,h=1;for(let i=0;i<13;i++){const m=(l+h)/2;if(inter(base,fn(m)).volume()>.002)h=m;else l=m;}return h;};

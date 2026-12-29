@@ -1,8 +1,8 @@
-import {drawings} from './hardware-drawings.mjs?v=2.15';
-import {bomText} from './bom.mjs?v=2.15';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.15';
+import {drawings} from './hardware-drawings.mjs?v=2.16';
+import {bomText} from './bom.mjs?v=2.16';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.16';
 import {zipSync,strToU8} from './node_modules/fflate/esm/browser.js';
-import {printMesh} from './model-config.mjs?v=2.15';
+import {printMesh} from './model-config.mjs?v=2.16';
 const safe=s=>s.replace(/[^\p{L}\p{N}_. -]/gu,'_').replace(/\s+/g,'-').slice(0,80)||'BoxMaker';
 const xml=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[x]));
 export function stl(part){

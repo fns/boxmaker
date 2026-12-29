@@ -141,3 +141,7 @@ The upper lid striker alone now defaults to Ø3.15 mm (previously Ø3.30; V2.8 c
 ### V2.9.2 — steeper spring-seat underside
 
 The metal/pen spring-seat support ramp now rises at 50° relative to the print bed (40° from vertical), replacing the 30.5° ramp. The TPU seat has the same 50° supporting underside instead of its small horizontal overhang. Material is added below the seat; the spring pocket, pen guide, stop, hinge, moving rocker, lid and striker fit are unchanged. Standard configurations preserve the new angle down to the build surface. Exception: if a very shallow box with external Gridfinity feet would put the new ramp root below its floor transition, the original underside is retained and a slicer-support warning is shown. This targets the spring-block underside only, not a guarantee of support-free printing for the entire model.
+
+### V2.9.3 — tangent lower pivot-ear support
+
+A slicer preview revealed the lower pivot barrels projecting below their shallow reinforcement wedges. The front base ears now have a 50° tangent ramp to the lower/outboard quadrant; the previous steepness error and protruding circular edge are removed without changing the bore, pivot center, lid ears, rocker, spring seat or hardware. Very shallow footed boxes may retain the prior shape to preserve the external Gridfinity transition; the app flags this exception. Inspect the printed underside; no blanket promise of support-free printing.
