@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.14';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.15';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -150,7 +150,24 @@ export function generate(input={},verify=false){
   else bplus.push(ear(x+ofs,len,hingeY,hingeZ,rear,1,5.1,12.0));
   lplus.push(ear(x,centerLen,hingeY,hingeZ,rear,-1,5.1,Math.min(12.0,L-5.2)));
  }
- let hookParts=[],springs=[],springHoles=[],plasticParts=[],boltCuts=[];
+ let hookParts=[],springs=[],springHoles=[],plasticParts=[],boltCuts=[],springSupport=[];
+ // A steeper exterior underside adds material only below the established seat.
+ // Shallow footed boxes may put the new root below the Gridfinity floor transition.
+ // Preserve that transition rather than create an unsupported new foot.
+ function supportedSeat(x,width,yi,yo,lo,hi,oldDrop){
+  const designRise=(yo-yi)*Math.tan(50*Math.PI/180);
+  const limited=p.feet&&lo-designRise<p.footRamp+.1;
+  const drop=limited?oldDrop:designRise,root=lo-drop;
+  const angle=Math.atan2(drop,yo-yi)*180/Math.PI;
+  springSupport.push({x,angle,limited,outerY:yo,outerZ:lo,innerY:yi,innerZ:root});
+  if(root<0&&!p.feet){
+   // Continue to the bed, tying the first layer into the shell even at minimum height.
+   const bedY=yo-lo/Math.tan(angle*Math.PI/180);
+   return prism([[lockFront-1.8,0],[bedY,0],[yo,lo],[yo,hi],[yi,hi],[lockFront-1.8,hi]],x,width);
+  }
+  return prism([[yi,root],[yo,lo],[yo,hi],[yi,hi]],x,width);
+ }
+
  for(const x of p.lxs){
   const offs=armW/2+sideGap+earW/2;
   const hp=pinHardware(x,pivotY,pivotZ,'pivot',armW,earW,p.lowProfile?6.3:7.2),hs=pinHardware(x,strikeY,strikeZ,'strike',armW,earW,recessed?5.8:5.3);
@@ -174,10 +191,10 @@ export function generate(input={},verify=false){
   // A root wedge reinforces the blind socket and a broad pad remains recessed behind the pivot ears.
   if(plastic){
    // Shallow keyed seat and open sides for a plastic spring's lateral bow.
-   bplus.push(cube([6.4,1.3,5.2],[x,lockFront+.15,springZ]));
+   bplus.push(supportedSeat(x,6.4,lockFront-.5,lockFront+.8,springZ-2.6,springZ+2.6,0));
    springHoles.push(cube([4.3,.75,3.5],[x,lockFront+.475,springZ]));
   }else{
-   bplus.push(prism([[lockFront-.7,springZ-4.5],[lockFront+2.35,springZ-2.7],[lockFront+2.35,springZ+3.1],[lockFront-.7,springZ+3.1]],x,8));
+   bplus.push(supportedSeat(x,8,lockFront-.7,lockFront+2.35,springZ-2.7,springZ+3.1,1.8));
    const seatR=pen?springOD/2+.35:2.6;
    const pocket=un(yCylinder(seatR,2.2,x,lockFront+1.3,springZ),yCone(seatR,seatR+.45,.5,x,lockFront+1.9,springZ));
    springHoles.push(pen?sub(pocket,penGuide(x)):pocket);
@@ -269,7 +286,7 @@ export function generate(input={},verify=false){
  const half=cube([50,D+50,H+L+40],[receiverMode?25:-25,0,(H+L)/2]);
  const section=[mesh(inter(baseJig,half),'Base section',p.baseColor),mesh(inter(lidJig,half),'Lid section',p.lidColor,'lid'),mesh(inter(hookJig,half),'Rocker section',p.latchColor,'latch')];
  const projections=hookParts.map(a=>({closed:Math.max(a.s.boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front,released:Math.max(orient(a.s,-releaseAngle,pivotY,pivotZ).boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front}));
- const tests={projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
+ const tests={springSupport,projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
  if(verify){
  // Nominal downward motion tested around rear hinge and by vertical translation.
  const downLimit=fn=>{let l=0,h=1;for(let i=0;i<13;i++){const m=(l+h)/2;if(inter(base,fn(m)).volume()>.002)h=m;else l=m;}return h;};
