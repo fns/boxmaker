@@ -1,4 +1,4 @@
-import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.11';
+import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.12';
 const line=(x1,y1,x2,y2,ex='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${ex}/>`;
 const text=(x,y,t,ex='')=>`<text x="${x}" y="${y}" ${ex}>${t}</text>`;
 const rect=(x,y,w,h,ex='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" ${ex}/>`;
@@ -29,15 +29,15 @@ function screw(length=30,csk=false){
  if(!csk)b+=text(160,136,'Verify actual smooth shank and thread runout','class="note" text-anchor="middle"');
  return b;
 }
-function spring(){
- const x0=65,x1=205,cy=70,r=31.5,wire=7;
+function spring(pen=false,od=4.5,d=.5){
+ const x0=65,x1=205,cy=70,r=od*7,wire=d*14;
  let b=line(x0-17,cy,x1+17,cy,'class="center"');
  let points=[];for(let i=0;i<7;i++){const x=x0+wire/2+(x1-x0-wire)*i/6;points.push([x,cy-r+wire/2],[Math.min(x+8,x1-wire/2),cy+r-wire/2]);}
  b+=`<polyline points="${points.map(x=>x.join(',')).join(' ')}" fill="none" stroke="#607c7b" stroke-width="${wire}" stroke-linecap="round" stroke-linejoin="round"/>`;
- b+=hd(x0,x1,125,cy+r,'10 mm free')+vd(cy-r,cy+r,43,x0,'Ø4.5');
- b+=line(167,cy-r+wire/2,183,16,'class="dim"')+text(185,15,'wire Ø0.5','class="label"');
- b+=circ(268,cy,31.5,'class="body"')+circ(268,cy,24.5,'fill="#fffefa" stroke="#354c53" stroke-width="1.2"')+line(229,cy,307,cy,'class="center"')+line(268,30,268,109,'class="center"');
- b+=text(268,118,'Ø3.5 ID','class="label" text-anchor="middle"')+text(160,151,'7 coils · Mateza min. working length 5.1 mm','text-anchor="middle" class="tiny"');
+ b+=hd(x0,x1,125,cy+r,'10 mm free')+vd(cy-r,cy+r,43,x0,'Ø'+od.toFixed(pen?2:1));
+ b+=line(167,cy-r+wire/2,183,16,'class="dim"')+text(185,15,'wire Ø'+d.toFixed(pen?2:1),'class="label"');
+ b+=circ(268,cy,r,'class="body"')+circ(268,cy,r-wire,'fill="#fffefa" stroke="#354c53" stroke-width="1.2"')+line(229,cy,307,cy,'class="center"')+line(268,30,268,109,'class="center"');
+ b+=text(268,118,'Ø'+(od-2*d).toFixed(pen?2:1)+' ID','class="label" text-anchor="middle"')+text(160,151,pen?'Trim one end · deburr · test actual stroke / return':'7 coils · Mateza min. working length 5.1 mm','text-anchor="middle" class="tiny"');
  return b;
 }
 function nut(lock){
@@ -83,6 +83,7 @@ export function drawings(m){
  else out.push({id:'m3nyloc',title:m.hardware.length+' × M3 Nyloc',url:SUPPLIERS.nyloc,svg:wrap(nut(true),'M3 DIN 985 lock nut','m3nyloc')});
  if(p.fastener==='recessed')out.push({id:'m3hexseat',title:'Printed recessed hex seat · 5.75 AF × 5.2',url:SUPPLIERS.nyloc,svg:wrap(recessedSeat(),'Recessed DIN 985 hex seat and screw tip','m3hexseat')});
  if(p.springType==='metal')out.push({id:'coil',title:p.lc+' × Compression spring',url:SUPPLIERS.spring,svg:wrap(spring(),'4.5 × 10 compression spring wire 0.5','coil')});
+ if(p.springType==='pen')out.push({id:'pen-coil',title:p.lc+' × Reused pen spring (target size)',url:null,svg:wrap(spring(true,p.penSpringOD,p.penSpringWire),'Reused pen spring measured OD '+p.penSpringOD.toFixed(2)+' mm × 10 mm free','pen-coil')});
  for(const len of [...new Set(m.topScrews.map(x=>x.len))]){
   const n=m.topScrews.filter(x=>x.len===len).length,id='csk'+len;
   out.push({id,title:n+' × M3 × '+len+' countersunk screw',url:len===10?SUPPLIERS.csk10:SUPPLIERS.csk12,svg:wrap(screw(len,true),'M3 DIN 7991 countersunk screw',id)});

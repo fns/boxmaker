@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {defaults,parameters,printMesh} from './model-config.mjs?v=2.11';
+import {defaults,parameters,printMesh} from './model-config.mjs?v=2.12';
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
-import {stl,make3mf,bundle,layout} from './export.mjs?v=2.11';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.11';
-import {drawings} from './hardware-drawings.mjs?v=2.11';
-import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.11';
+import {stl,make3mf,bundle,layout} from './export.mjs?v=2.12';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.12';
+import {drawings} from './hardware-drawings.mjs?v=2.12';
+import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.12';
 const $=id=>document.getElementById(id);
 const STATIC_ONLY=false; // true in the generated public build
 let config={...defaults},model=null,worker=null,debounce=null,view='closed',angle=0,press=0,autoCam=false,animation=null,stale=true,renderError=null,platePlan=null,plateIndex=0,sendBusy=false,epoch=0,requestAbort=null,workerReady=false,workerPending=null,cache=new Map(),lastShapeKey='',renderMs=0;
 const keys=Object.keys(defaults);
 let lastHeightMode=defaults.heightMode;
-try{const saved=JSON.parse(localStorage.getItem('boxmaker.current')||'null');if(saved){const pristine=Object.keys(defaults).every(k=>k==='topGrid'||k==='material'||saved[k]===undefined||saved[k]===defaults[k]);if(saved._v!==5&&saved.name===defaults.name){saved.topGrid=false;saved.feet=false;}config={...defaults,...saved};}}catch{}
+try{const saved=JSON.parse(localStorage.getItem('boxmaker.current')||'null');if(saved){const pristine=Object.keys(defaults).every(k=>k==='topGrid'||k==='material'||saved[k]===undefined||saved[k]===defaults[k]);if(saved._v!==5&&saved.name===defaults.name){saved.topGrid=false;saved.feet=false;}if(saved.pinClearance===undefined&&saved.lockPlay===.23)saved.lockPlay=defaults.lockPlay;config={...defaults,...saved};}}catch{}
 const fmt=(x,n=1)=>Number(x).toFixed(n).replace(/\.0$/,'');
 const dims=a=>a.map(x=>fmt(x)).join(' × ')+' mm';
 const safe=s=>s.replace(/[^\p{L}\p{N}_. -]/gu,'_').replace(/\s+/g,'-').slice(0,65)||'BoxMaker';
@@ -23,7 +23,7 @@ function heightControls(){
  const h=$('heightHint');h.textContent=z?`${p.binZ}U = ${fmt(p.binHeight,2)} mm including selected lip. Closed clearance: ${fmt(p.closedClearance,2)} mm from bin feet to lowest roof obstruction (${fmt(p.closedClearance-p.binHeight,2)} mm above bin).${p.baseH===24?' Minimum mechanical base height is 24 mm; extra headroom remains.':''}${p.topHardware?' Top plate hardware allowance '+fmt(p.topHardware,2)+' mm.':''}`:`Closed clearance from bin feet to lowest roof obstruction: ${fmt(p.closedClearance,2)} mm (includes lid and socket depth).`;
  }catch(e){$('heightHint').textContent=e.message;}
 }
-function toggleMode(){heightControls();$('insertControls').hidden=$('fastener').value!=='insert';$('insertPilot').disabled=$('fastener').value!=='insert';const grid=$('mode').value==='grid';$('gridDims').hidden=!grid;$('customDims').hidden=grid;$('divX').disabled=$('insideGrid').checked;$('divY').disabled=$('insideGrid').checked;const bed=[...['bedX','bedY','bedZ'].map(k=>$(k).value)].join(',');$('printer').value=[...$('printer').options].some(o=>o.value===bed)?bed:'custom';}
+function toggleMode(){heightControls();const pen=$("springType").value==="pen";$("penSpringControls").hidden=!pen;$("penSpringOD").disabled=!pen;$("penSpringWire").disabled=!pen;$('landClearance').disabled=!$('closureLands').checked;$('insertControls').hidden=$('fastener').value!=='insert';$('insertPilot').disabled=$('fastener').value!=='insert';const grid=$('mode').value==='grid';$('gridDims').hidden=!grid;$('customDims').hidden=grid;$('divX').disabled=$('insideGrid').checked;$('divY').disabled=$('insideGrid').checked;const bed=[...['bedX','bedY','bedZ'].map(k=>$(k).value)].join(',');$('printer').value=[...$('printer').options].some(o=>o.value===bed)?bed:'custom';}
 function indicate(text,kind=''){let status=$('status');status.textContent=text;status.className='pill '+kind;}
 const displayOnly=new Set(['name','material','bedX','bedY','bedZ','baseColor','lidColor','latchColor']);
 const shapeKey=c=>JSON.stringify(keys.filter(k=>!displayOnly.has(k)).map(k=>c[k]));
@@ -93,7 +93,7 @@ function decodeModel(m){
 function warmFallback(req,params,start){
  workerPending={req,params,start};if(worker&&workerReady){worker.postMessage({request:req,params});return;}
  if(worker)return;
- try{worker=new Worker('./worker.mjs?v=2.11',{type:'module'});}catch(e){return mainFallback(req,params,start);}
+ try{worker=new Worker('./worker.mjs?v=2.12',{type:'module'});}catch(e){return mainFallback(req,params,start);}
  const timer=setTimeout(()=>{if(!workerReady&&workerPending){const w=workerPending;worker.terminate();worker=null;workerPending=null;mainFallback(w.req,w.params,w.start);}},4000);
  worker.onmessage=e=>{if(e.data.ready){clearTimeout(timer);workerReady=true;if(workerPending){worker.postMessage({request:workerPending.req,params:workerPending.params});}return;}
   if(e.data.request!==epoch)return;
@@ -101,7 +101,7 @@ function warmFallback(req,params,start){
  };
  worker.onerror=()=>{clearTimeout(timer);const w=workerPending;worker?.terminate();worker=null;workerReady=false;workerPending=null;if(w)mainFallback(w.req,w.params,w.start);};
 }
-async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.11');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
+async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.12');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
 async function build(req=++epoch){
  if(req!==epoch)return;
  try{parameters(config);}catch(e){fail(e.message);return;}
@@ -256,7 +256,7 @@ function showView(v){
 }
 function validGeometry(m){
  const T=m.tests;
- return (m.params.heightMode!=='z'||T.binFit&&T.binFit.baseOverlap<.05&&T.binFit.lidOverlap<.05&&T.binFit.clearance>=m.params.binClearance-.01)&&T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>=(m.params.lowProfile?.4:0.001))&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:5.1)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2))&&(m.params.fastener!=='recessed'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.shoulder>=3.0&&x.tipBeyond>=.5&&x.antiRotation>.1&&x.shoulderContact>.1&&x.headGap>=.2&&x.sideGap>=.2));
+ return (!m.params.closureLands||T.downTravel&&T.downTravel.front<=m.params.landClearance+.025&&T.downTravel.vertical<=m.params.landClearance+.025)&&(m.params.heightMode!=='z'||T.binFit&&T.binFit.baseOverlap<.05&&T.binFit.lidOverlap<.05&&T.binFit.clearance>=m.params.binClearance-.01)&&T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>=(m.params.lowProfile?.4:0.001))&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:5.1)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2)&&(x.type!=='pen'||x.penGuideOverlap<.01&&x.penGuideVolume>4.5))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2))&&(m.params.fastener!=='recessed'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.shoulder>=3.0&&x.tipBeyond>=.5&&x.antiRotation>.1&&x.shoulderContact>.1&&x.headGap>=.2&&x.sideGap>=.2));
 }
 function renderData(){
  const m=model,p=m.params,metrics=$('metrics').querySelectorAll('strong');
@@ -266,7 +266,7 @@ function renderData(){
  const notFit=(platePlan?.oversized||[]).map(d=>d.part);
  const allplate=platePlan?.plates.length===1;
  validation.className='validation'+(!valid||notFit.length||platePlan?.oversized.length?' bad':'');
- validation.textContent=valid?'✓ Auto-close cam, 17° push-release, 180° hinge, spring travel and both hard stops checked. Nominal striker play '+fmt(Math.max(...m.tests.resting.map(x=>x.freeTravel)),2)+' mm. '+(p.fastener==='insert'?'Insert pilots and screw clearance checked; test heat-setting on coupon. ':p.fastener==='recessed'?'Hex seat, anti-rotation and shoulder checked; test nut fit on coupon. ':'')+('Front projection '+fmt(Math.max(...m.tests.projection.map(x=>x.closed)),1)+' mm closed / '+fmt(Math.max(...m.tests.projection.map(x=>x.released)),1)+' mm pressed. ')+(notFit.length?'⚠ Too large for selected bed: '+notFit.map(x=>x.name).join(', ')+'.':platePlan?.oversized.length?'Some parts do not fit with the reserved brim margin.':allplate?'All parts fit one plate.':platePlan.plates.length+' print plates planned.')+(p.baseFloor>p.floor+.01?' Base floor '+fmt(p.baseFloor)+' mm for the 45° foot transition.':''):'Model failed a nominal geometry check. Modify size or clearance; export disabled.';
+ validation.textContent=valid?'✓ Auto-close cam, 17° push-release, 180° hinge, spring travel and both hard stops checked. Nominal striker play '+fmt(Math.max(...m.tests.resting.map(x=>x.freeTravel)),2)+' mm upward / '+fmt(m.tests.downTravel.front,3)+' mm downward (nominal fixed axes). Nominal pin bore clearance '+fmt(p.pinClearance,2)+' mm diametral; tune with the printed coupon. '+(p.fastener==='insert'?'Insert pilots and screw clearance checked; test heat-setting on coupon. ':p.fastener==='recessed'?'Hex seat, anti-rotation and shoulder checked; test nut fit on coupon. ':'')+('Front projection '+fmt(Math.max(...m.tests.projection.map(x=>x.closed)),1)+' mm closed / '+fmt(Math.max(...m.tests.projection.map(x=>x.released)),1)+' mm pressed. ')+(notFit.length?'⚠ Too large for selected bed: '+notFit.map(x=>x.name).join(', ')+'.':platePlan?.oversized.length?'Some parts do not fit with the reserved brim margin.':allplate?'All parts fit one plate.':platePlan.plates.length+' print plates planned.')+(p.baseFloor>p.floor+.01?' Base floor '+fmt(p.baseFloor)+' mm for the 45° foot transition.':''):'Model failed a nominal geometry check. Modify size or clearance; export disabled.';
  if(valid&&renderError){$('viewError').hidden=false;$('viewError').textContent='3D preview unavailable. Exports remain available.';}
  const tbody=$('parts');tbody.replaceChildren();
  m.parts.forEach((part,i)=>{
@@ -280,7 +280,7 @@ function renderData(){
  fp.textContent=p.fastener==='insert'?'Heat-set each standard 5.7 mm brass insert from the wider ear’s outer face, flush, before assembly. Let cool; verify the passage is clear. Fit M3 × 30 screws from the opposite side, retain with removable low-strength threadlocker compatible with the mating metals only, leaving about 0.3 mm head clearance. Never clamp the moving joint. Check the actual screw shank, free rotation, preload and retention on the motion coupon.':p.fastener==='recessed'?'Seat M3 DIN 985 nuts from the wider ear’s outer face, nylon ring facing outward. Engage M3 × 30 screw from opposite side, holding nut in the hex socket. Leave 0.3 mm head clearance: no clamp preload. Confirm at least one full thread beyond nylon and free movement on the coupon.':'Fit M3 × 30 screws and Nyloc nuts; do not clamp the hinge or moving rocker. Verify free rotation and spring return.';
  fa.append(ft,fp);
  const items=hardwareBOM(m),figures=$('bomDrawings');figures.replaceChildren();
- for(const d of drawings(m)){let card=document.createElement('article');card.className='bom-figure';let a=document.createElement('a');a.href=d.url;a.rel='noopener';a.target='_blank';a.textContent=d.title+' ↗';card.append(a);let drawing=document.createElement('img');drawing.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(d.svg);drawing.alt=d.title+' dimension drawing in mm';card.append(drawing);figures.append(card);}
+ for(const d of drawings(m)){let card=document.createElement('article');card.className='bom-figure';let a=document.createElement(d.url?'a':'strong');if(d.url){a.href=d.url;a.rel='noopener';a.target='_blank';}a.textContent=d.title+(d.url?' ↗':'');card.append(a);let drawing=document.createElement('img');drawing.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(d.svg);drawing.alt=d.title+' dimension drawing in mm';card.append(drawing);figures.append(card);}
  for(const item of items){
   const text=item.qty+' × '+item.label,li=document.createElement('li'),chip=document.createElement(item.url?'a':'span');chip.className='bom-chip';chip.textContent=text;
   if(item.url){chip.href=item.url;chip.target='_blank';chip.rel='noopener';let a=chip.cloneNode(true);a.className='';li.append(a);}else li.textContent=text;
@@ -288,13 +288,13 @@ function renderData(){
   bm.append(li);compact.append(chip);
  }
  if(p.springType==='plastic'){let chip=document.createElement('span');chip.className='bom-chip';chip.textContent=p.lc+' × printed TPU 95A bow spring (not purchased)';compact.append(chip);}
- const spec=$('springSpec');spec.replaceChildren();const strong=document.createElement('strong');strong.textContent=p.springType==='plastic'?'Printable TPU bow spring':'Steel compression spring';spec.append(strong);
- const small=document.createElement('small');small.textContent=p.springType==='plastic'?'TPU 95A, flat print. Keyed, replaceable bow flexure. No additional purchased spring; force and durability require physical coupon test.':'Ø4.5 × 10 mm, wire Ø0.5 mm. Captive return spring; rigid hook carries opening load.';spec.append(small);
+ const spec=$('springSpec');spec.replaceChildren();const strong=document.createElement('strong');strong.textContent=p.springType==='plastic'?'Printable TPU bow spring':p.springType==='pen'?'Reused click-pen spring':'Steel compression spring';spec.append(strong);
+ const small=document.createElement('small');small.textContent=p.springType==='plastic'?'TPU 95A, flat print. Keyed, replaceable bow flexure. No additional purchased spring; force and durability require physical coupon test.':p.springType==='pen'?'Often found in retractable pens (~25 mm long). Measured OD '+fmt(p.penSpringOD,2)+' mm, wire '+fmt(p.penSpringWire,2)+' mm, ID '+fmt(p.penSpringOD-2*p.penSpringWire,2)+' mm. Trim to 10 mm free length and deburr. Cut end over the tapered base guide; original flat end in the rocker. Check force and coil bind on the coupon.':'Ø4.5 × 10 mm, wire Ø0.5 mm. Captive return spring; rigid hook carries opening load.';spec.append(small);
  if(p.springType==='metal'){
   const a=document.createElement('a');a.href='https://www.mateza.eu/e-shop/coil-spring-compression-d-d-4-5-0-5-mm-l-10-mm';a.target='_blank';a.rel='noopener';a.textContent='Mateza · PRUZTL 0,5x04,5-10';source.append('Spring source: ',a,' · 1.81 N/mm, min. working length 5.1 mm. ');
   const b=document.createElement('a');b.href='https://www.leespring.com/compression-specific-new/433341';b.target='_blank';b.rel='noopener';b.textContent='Lee Spring stainless alternative';source.append(b);
   const c=a.cloneNode(true);small.append(' ',c);
- }else source.textContent='Print spring separately in TPU 95A. Do not print this flexure in rigid PLA or standard ABS; verify return force and fatigue with the coupon.';
+ }else if(p.springType==='pen')source.textContent='Reuse a suitable click-pen spring; no catalogue stiffness or durability is assumed. Verify dimensions, seat fit, reliable return and compression below '+fmt(Math.min(...m.tests.spring.map(s=>s.min)),2)+' mm without coil bind (nominal minimum seat gap). Trim safely with eye protection.';else source.textContent='Print spring separately in TPU 95A. Do not print this flexure in rigid PLA or standard ABS; verify return force and fatigue with the coupon.';
  $('copyBom').onclick=async()=>{const text=bomText(m);try{await navigator.clipboard.writeText(text);$('copyBom').textContent='Copied';}catch{let el=document.createElement('textarea');el.value=text;document.body.append(el);el.select();document.execCommand('copy');el.remove();$('copyBom').textContent='Copied';}setTimeout(()=>$('copyBom').textContent='Copy BOM',1300);};
  const note=document.createElement('li');note.textContent=p.lc>1?'Multiple push locks must be pressed together while lifting.':'One centered push lock for single-thumb release.';bm.append(note);
  recomputePlan();enabled(valid);

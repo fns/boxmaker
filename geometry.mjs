@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.11';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.12';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -29,10 +29,10 @@ export function generate(input={},verify=false){
  const p=parameters(input),s=scope(),{t,tr,rot,un,sub,inter,cube,slab,hull,loft,cylinder,xcyl,prism,sphere,orient,clear,poly,extr}=s;
  const {W,D,H,L,wall:w,floor:f,corner:r,gap,fit,nx,ny}=p, rear=-D/2,front=D/2, hingeY=rear-7.5,hingeZ=H+gap/2,lidZ=H+gap,roof=lidZ+L;
  const lockFront=front-(p.lowProfile?.6:0);
- const pivotY=lockFront+6.2,pivotZ=H-12,strikeY=lockFront+8.4-(p.lowProfile?1.0:0),strikeZ=lidZ+6.4, armW=12, sideGap=fit, earW=5.8, boreR=1.5+fit/2+.1;
+ const pivotY=lockFront+6.2,pivotZ=H-12,strikeY=lockFront+8.4-(p.lowProfile?1.0:0),strikeZ=lidZ+6.4, armW=12, sideGap=fit, earW=5.8, boreR=1.5+p.pinClearance/2;
  const insert=p.fastener==='insert',recessed=p.fastener==='recessed',receiverMode=insert||recessed;
  const hexPoints=(y,z,af,theta=0)=>Array.from({length:6},(_,i)=>[y+af/Math.sqrt(3)*Math.cos(i*Math.PI/3+theta),z+af/Math.sqrt(3)*Math.sin(i*Math.PI/3+theta)]);
- const releaseAngle=17, springZ=pivotZ-9.5,plastic=p.springType==='plastic',springA=[lockFront+(plastic?.10:.20),springZ],springB=[lockFront+(plastic?9.20:8.60),springZ],springOD=4.5,springFree=plastic?PLASTIC.free:10,springSolid=plastic?PLASTIC.minWorking:3.75,springRate=plastic?null:1.511;
+ const releaseAngle=17, springZ=pivotZ-9.5,plastic=p.springType==='plastic',pen=p.springType==='pen',springA=[lockFront+(plastic?.10:.20),springZ],springB=[lockFront+(plastic?9.20:8.60),springZ],springOD=pen?p.penSpringOD:4.5,springWire=pen?p.penSpringWire:.5,springID=springOD-2*springWire,springFree=plastic?PLASTIC.free:10,springSolid=plastic?PLASTIC.minWorking:pen?null:3.75,springRate=plastic||pen?null:1.511;
  const plasticSolid=(x,a,b,len=springFree)=>{
   const prof=plasticProfiles(len), pieces=prof.beams.map(q=>extr(poly(q),PLASTIC.depth,-PLASTIC.depth/2));
   // Chamfer the seating edges in Z/Y so the pads can articulate against the tilted sockets.
@@ -43,6 +43,8 @@ export function generate(input={},verify=false){
  };
  const yCylinder=(rad,len,x,y,z)=>tr(rot(t(M.cylinder(len,rad,rad,48,true)),[90,0,0]),[x,y,z]);
  const yCone=(rad0,rad1,len,x,y,z)=>tr(rot(t(M.cylinder(len,rad0,rad1,48)),[-90,0,0]),[x,y,z]);
+ // Short integral tapered guide occupies the otherwise empty spring ID; seats the unground cut end.
+ const penGuide=x=>yCone((springID-.8)/2,(springID-1.3)/2,1.4+EPS,x,springA[0]-EPS,springZ);
  const transformYZ=(a,theta)=>{const d=theta*Math.PI/180,cy=a[0]-pivotY,cz=a[1]-pivotZ;return [pivotY+cy*Math.cos(d)-cz*Math.sin(d),pivotZ+cy*Math.sin(d)+cz*Math.cos(d)];};
  const grids=()=>Array.from({length:nx*ny},(_,i)=>[(i%nx-(nx-1)/2)*42,(Math.floor(i/nx)-(ny-1)/2)*42]);
  const gridPts=grids(),gdepth=4.65;
@@ -103,6 +105,12 @@ export function generate(input={},verify=false){
   bplus.push(prism([[y-tabT/2,H-1.3],[y+tabT/2,H-1.3],[y+tabT/2,H+tabH-.6],[y+.1,H+tabH],[y-tabT/2,H+tabH-.6]],x,10));
   // Root reaches into the wall ring.
   bplus.push(cube([10,p.heightMode==='z'?1.2:1.9,1.3],[x,front-w+(p.heightMode==='z'?.3:-.2),H-.65]));
+ }
+ // Four hard closure lands at the rim, eliminating nominal downward seam travel.
+ // They share the wall centerline and rise to the underside of the closed lid.
+ if(p.closureLands)for(const sy of [-1,1])for(const joint of (sy===1?p.lxs:p.hxs))for(const x of [joint-7,joint+7]){
+  const height=Math.max(0,gap-p.landClearance);
+  bplus.push(cube([7,1.2,height+.8],[x,sy*(D/2-w/2),H+(height-.8)/2]));
  }
  // Shallow, support-friendly ribs terminate below the seam and above first layers.
  if(p.ribs||p.bumper){
@@ -166,16 +174,19 @@ export function generate(input={},verify=false){
    springHoles.push(cube([4.3,.75,3.5],[x,lockFront+.475,springZ]));
   }else{
    bplus.push(prism([[lockFront-.7,springZ-4.5],[lockFront+2.35,springZ-2.7],[lockFront+2.35,springZ+3.1],[lockFront-.7,springZ+3.1]],x,8));
-   springHoles.push(un(yCylinder(2.6,2.2,x,lockFront+1.3,springZ),yCone(2.6,3.05,.5,x,lockFront+1.9,springZ)));
+   const seatR=pen?springOD/2+.35:2.6;
+   const pocket=un(yCylinder(seatR,2.2,x,lockFront+1.3,springZ),yCone(seatR,seatR+.45,.5,x,lockFront+1.9,springZ));
+   springHoles.push(pen?sub(pocket,penGuide(x)):pocket);
   }
   // Positive end-of-travel stops beside spring, not spring coil bind.
-  for(const side of [-1,1]) bplus.push(prism([[lockFront-.7,Math.max(p.footRamp+.4,Z-16.5)],[lockFront+2.55,Z-13.25],[lockFront+2.55,Z-11.4],[lockFront-.7,Z-11.4]],x+side*4.9,3.0));
+  for(const side of [-1,1]) bplus.push(prism([[lockFront-.7,Math.max(p.footRamp+.4,Z-16.5)],[lockFront+2.55,Z-13.25],[lockFront+2.55,Z-11.4],[lockFront-.7,Z-11.4]],x+side*4.5,3.0));
 
   // Asymmetric ramp: approaching striker drives the hook outward; flat roof catches the pin.
   // Trim the unused tip 1.5 mm vertically; keep the original working ramp line and add a 0.6 mm outer corner chamfer.
   const topGap=p.lockPlay;
+
   let outline=prism([[P-3.9,Z-5.8],[P+4.4,Z-5.8],[P+6.0,Z+1.5],[S+5.0,T-4.0],[S+5.0,T+7.1],[S+4.4,T+7.7],[S+5.0-1.5*8.0/5.4,T+7.7],[S-3.0,T+3.8],[S-3.0,T-2.5],[P+.7,Z+6]],x,armW);
-  const lower=prism([[P+.3,Z-13.4],[P+1.2,Z-14.0],[P+4.8,Z-14.0],[P+5.7,Z-13.1],[P+5.7,Z-5.3],[P+4.9,Z-4.5],[P+.3,Z-4.5]],x,armW);
+  const lower=prism([[P+.3,Z-13.4],[P+1.2,Z-14.0],[P+4.8,Z-14.0],[P+5.7,Z-13.1],[P+5.7,Z-5.3],[P+4.5,Z-4.5],[P+.3,Z-4.5]],x,armW);
   const button=prism([[P+.3,Z-12.8],[P+1.0,Z-13.9],[P+4.7,Z-13.9],[P+5.5,Z-13.1],[P+5.5,Z-8.3],[P+4.6,Z-7.5],[P+.3,Z-7.5 ]],x,armW);
   let arm=un(outline,xcyl(p.lowProfile?5.25:5.95,armW,x,P,Z),lower,button);
   // Slot has flat retaining face. An easy, non-binding throat is wider below the pin.
@@ -187,7 +198,7 @@ export function generate(input={},verify=false){
    arm=sub(arm,cube([10.0,2.45,4.7],[x,lockFront+7.45,springZ]),cube([4.3,.65,3.5],[x,lockFront+8.875,springZ]));
    plasticParts.push(plasticSolid(x,springA,[springA[0]+springFree,springZ]));
   }else arm=sub(arm,yCylinder(2.65,2.25,x,lockFront+7.49,springZ),yCone(3.2,2.65,.65,x,lockFront+6.35,springZ));
-  springs.push({type:plastic?'plastic':'metal',x,a:springA,b:springB,od:springOD,free:springFree,solid:springSolid,rate:springRate,wire:.5});
+  springs.push({type:p.springType,x,a:springA,b:springB,od:springOD,free:springFree,solid:springSolid,rate:springRate,wire:springWire});
   hookParts.push({s:arm,x,pivotY:P,pivotZ:Z,strikeY:S,strikeZ:T});
  }
  hardware.sort((a,b)=>(a.role==='hinge')-(b.role==='hinge'));
@@ -254,6 +265,10 @@ export function generate(input={},verify=false){
  const projections=hookParts.map(a=>({closed:Math.max(a.s.boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front,released:Math.max(orient(a.s,-releaseAngle,pivotY,pivotZ).boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front}));
  const tests={projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
  if(verify){
+ // Nominal downward motion tested around rear hinge and by vertical translation.
+ const downLimit=fn=>{let l=0,h=1;for(let i=0;i<13;i++){const m=(l+h)/2;if(inter(base,fn(m)).volume()>.002)h=m;else l=m;}return h;};
+ const downAngle=downLimit(d=>orient(lid,-d,hingeY,hingeZ));
+ tests.downTravel={front:(front-hingeY)*Math.sin(downAngle*Math.PI/180),vertical:downLimit(d=>tr(lid,[0,0,-d])),radial:p.pinClearance/2};
  if(p.heightMode==='z'){
   const z=bf+(p.insideGrid?4.75:0),binBody=slab(nx*42-.5,ny*42-.5,3.75,z,Math.max(.02,p.binHeight-(z-bf)));
   tests.binFit={baseOverlap:inter(base,binBody).volume(),lidOverlap:inter(lid,binBody).volume(),clearance:p.closedClearance-p.binHeight};
@@ -281,13 +296,18 @@ export function generate(input={},verify=false){
   const freeTravel=(strikeY-hingeY)*Math.sin(lh*Math.PI/180);
   tests.resting.push({angle:lo,pinOverlap:inter(rest,pin).volume(),lidOverlap:inter(rest,lid).volume(),freeTravel,loadContactY:contact.min[1]-pivotY});
   tests.endStop.push({atRelease:inter(orient(a.s,-releaseAngle,pivotY,pivotZ),base).volume(),at24:inter(orient(a.s,-24,pivotY,pivotZ),base).volume(),sweep:[17,18,19,20,21,22,23,24].map(d=>[d,inter(orient(a.s,-d,pivotY,pivotZ),base).volume(),inter(orient(a.s,-d,pivotY,pivotZ),base).boundingBox()])});
-  let lengths=[],springOverlap=0,actualStop=24,springInterference=null,seatContact=0;
+  let lengths=[],springOverlap=0,actualStop=24,springInterference=null,seatContact=0,penGuideOverlap=0;
   for(let deg=0;deg<=24;deg+=.5){
     const b=transformYZ(springB,-deg),dy=b[0]-springA[0],dz=b[1]-springA[1],len=Math.hypot(dy,dz);
     lengths.push(len);const moving=orient(a.s,-deg,pivotY,pivotZ);
     if(inter(moving,base).volume()>.01){actualStop=Math.min(actualStop,deg);break;}
     // Conservative coil envelope excluding the final 0.8 mm seating allowance at each end.
-    const envelope=plastic?plasticSolid(a.x,springA,b,len):tr(rot(t(M.cylinder(len-1.6,springOD/2,springOD/2,36,true)),[-Math.atan2(dy,dz)*180/Math.PI,0,0]),[a.x,(springA[0]+b[0])/2,(springA[1]+b[1])/2]);
+    const center=[a.x,(springA[0]+b[0])/2,(springA[1]+b[1])/2],theta=-Math.atan2(dy,dz)*180/Math.PI;
+    const coilEnvelope=(len,od)=>tr(rot(t(M.cylinder(len,od/2,od/2,48,true)),[theta,0,0]),center);
+    // Pen springs are unstandardized. Test measured OD / calculated ID as a solid annulus,
+    // with an explicit full-length check against the center guide even inside seating allowance.
+    const envelope=plastic?plasticSolid(a.x,springA,b,len):pen?sub(coilEnvelope(len-1.6,springOD),coilEnvelope(len+EPS,springID)):tr(rot(t(M.cylinder(len-1.6,springOD/2,springOD/2,36,true)),[theta,0,0]),center);
+    if(pen)penGuideOverlap=Math.max(penGuideOverlap,inter(penGuide(a.x),sub(coilEnvelope(len,springOD),coilEnvelope(len+EPS,springID))).volume());
     // TPU end pads are deliberately seated against the tapered pockets. Their small
     // elastic contact area is distinct from interference in the active flexing bow.
     let active=envelope;
@@ -299,7 +319,7 @@ export function generate(input={},verify=false){
     }
     const ib=inter(active,base),im=inter(active,moving);if(Math.max(ib.volume(),im.volume())>springOverlap){springOverlap=Math.max(ib.volume(),im.volume());springInterference={deg,base:ib.volume(),baseBounds:ib.boundingBox(),arm:im.volume(),armBounds:im.boundingBox()};}
   }
-  tests.spring.push({closed:lengths[0],released:lengths[releaseAngle*2],min:Math.min(...lengths),actualStop,overlap:springOverlap,seatContact,springInterference,preload:plastic?null:(springFree-lengths[0])*springRate,releaseForce:plastic?null:(springFree-lengths[releaseAngle*2])*springRate,type:plastic?'plastic':'metal'});
+  tests.spring.push({closed:lengths[0],released:lengths[releaseAngle*2],min:Math.min(...lengths),actualStop,overlap:springOverlap,seatContact,springInterference,preload:springRate==null?null:(springFree-lengths[0])*springRate,releaseForce:springRate==null?null:(springFree-lengths[releaseAngle*2])*springRate,type:p.springType,...(pen?{penGuideOverlap,penGuideVolume:inter(base,penGuide(a.x)).volume(),guideOD:springID-.8,guideTipOD:springID-1.3,seatOD:springOD+.7,innerDiameter:springID}: {})});
   // On the actual lid hinge arc, determine the closest collision-free outward angle.
   // First contact with upper ramp may require no manual release; closed throat is a separate snap state.
   let sweep=[],maxRequired=0,blocked=0,camOverlap=0,camDirectionViolations=0;
