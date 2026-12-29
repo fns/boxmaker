@@ -1,4 +1,4 @@
-import {printMesh} from './model-config.mjs?v=2.13';
+import {printMesh} from './model-config.mjs?v=2.14';
 // Estimate bed adhesion from real print-oriented bottom faces, not an arbitrary part name.
 // A brim is a material/geometry recommendation only; no slicer profile is overwritten.
 export function brimAdvice(part,p){

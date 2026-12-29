@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.13';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.14';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;

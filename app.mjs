@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {defaults,parameters,printMesh} from './model-config.mjs?v=2.13';
+import {defaults,parameters,printMesh} from './model-config.mjs?v=2.14';
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
-import {stl,make3mf,bundle,layout} from './export.mjs?v=2.13';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.13';
-import {drawings} from './hardware-drawings.mjs?v=2.13';
-import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.13';
+import {stl,make3mf,bundle,layout} from './export.mjs?v=2.14';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.14';
+import {drawings} from './hardware-drawings.mjs?v=2.14';
+import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.14';
 const $=id=>document.getElementById(id);
 const STATIC_ONLY=false; // true in the generated public build
 let config={...defaults},model=null,worker=null,debounce=null,view='closed',angle=0,press=0,autoCam=false,animation=null,stale=true,renderError=null,platePlan=null,plateIndex=0,sendBusy=false,epoch=0,requestAbort=null,workerReady=false,workerPending=null,cache=new Map(),lastShapeKey='',renderMs=0;
 const keys=Object.keys(defaults);
 let lastHeightMode=defaults.heightMode;
-try{const saved=JSON.parse(localStorage.getItem('boxmaker.current')||'null');if(saved){const pristine=Object.keys(defaults).every(k=>k==='topGrid'||k==='material'||saved[k]===undefined||saved[k]===defaults[k]);if(saved._v!==5&&saved.name===defaults.name){saved.topGrid=false;saved.feet=false;}if(saved.rockerClearance===undefined&&[.15,.23].includes(saved.lockPlay))saved.lockPlay=defaults.lockPlay;config={...defaults,...saved};}}catch{}
+try{const saved=JSON.parse(localStorage.getItem('boxmaker.current')||'null');if(saved){const pristine=Object.keys(defaults).every(k=>k==='topGrid'||k==='material'||saved[k]===undefined||saved[k]===defaults[k]);if(saved._v!==5&&saved.name===defaults.name){saved.topGrid=false;saved.feet=false;}if(saved.rockerClearance===undefined&&[.15,.23].includes(saved.lockPlay))saved.lockPlay=defaults.lockPlay;if(!saved._strikerFit291&&saved.strikerClearance===.30)saved.strikerClearance=defaults.strikerClearance;config={...defaults,...saved};}}catch{}
 const fmt=(x,n=1)=>Number(x).toFixed(n).replace(/\.0$/,'');
 const dims=a=>a.map(x=>fmt(x)).join(' × ')+' mm';
 const safe=s=>s.replace(/[^\p{L}\p{N}_. -]/gu,'_').replace(/\s+/g,'-').slice(0,65)||'BoxMaker';
@@ -60,7 +60,7 @@ function patchAppearance(m,c){
  const recolor=q=>({...q,color:q.pose==='latch'?params.latchColor:q.pose==='spring'?'#40a295':q.pose==='lid'||q.pose==='top'?params.lidColor:params.baseColor});
  return {...m,params,parts:m.parts.map(recolor),coupons:m.coupons.map(recolor),section:m.section.map(recolor)};
 }
-function saveCurrent(){try{localStorage.setItem('boxmaker.current',JSON.stringify({...config,_v:5}));}catch{}}
+function saveCurrent(){try{localStorage.setItem('boxmaker.current',JSON.stringify({...config,_v:5,_strikerFit291:true}));}catch{}}
 function accept(m,req,ms,storeCache=true){
  if(req!==epoch)return;
  if(!validGeometry(m)){fail('Nominal geometry check failed.');return;}
@@ -93,7 +93,7 @@ function decodeModel(m){
 function warmFallback(req,params,start){
  workerPending={req,params,start};if(worker&&workerReady){worker.postMessage({request:req,params});return;}
  if(worker)return;
- try{worker=new Worker('./worker.mjs?v=2.13',{type:'module'});}catch(e){return mainFallback(req,params,start);}
+ try{worker=new Worker('./worker.mjs?v=2.14',{type:'module'});}catch(e){return mainFallback(req,params,start);}
  const timer=setTimeout(()=>{if(!workerReady&&workerPending){const w=workerPending;worker.terminate();worker=null;workerPending=null;mainFallback(w.req,w.params,w.start);}},4000);
  worker.onmessage=e=>{if(e.data.ready){clearTimeout(timer);workerReady=true;if(workerPending){worker.postMessage({request:workerPending.req,params:workerPending.params});}return;}
   if(e.data.request!==epoch)return;
@@ -101,7 +101,7 @@ function warmFallback(req,params,start){
  };
  worker.onerror=()=>{clearTimeout(timer);const w=workerPending;worker?.terminate();worker=null;workerReady=false;workerPending=null;if(w)mainFallback(w.req,w.params,w.start);};
 }
-async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.13');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
+async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.14');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
 async function build(req=++epoch){
  if(req!==epoch)return;
  try{parameters(config);}catch(e){fail(e.message);return;}

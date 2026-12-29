@@ -1,4 +1,4 @@
-import {generate} from './geometry.mjs?v=2.13';
+import {generate} from './geometry.mjs?v=2.14';
 let raw='';for await(const chunk of process.stdin){raw+=chunk;if(raw.length>12000)throw Error('Request too large');}
 try{
  const started=performance.now(),p=JSON.parse(raw),model=generate(p,true);
