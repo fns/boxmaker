@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.12';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.13';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -61,13 +61,17 @@ export function generate(input={},verify=false){
   // Use a circular pilot plus triangular 45-degree roof; minimum inscribed diameter stays circular.
   return un(xcyl(rr,len,x,y,z),prism([[y-rr/Math.SQRT2,z+up*rr/Math.SQRT2],[y,z+up*rr*Math.SQRT2],[y+rr/Math.SQRT2,z+up*rr/Math.SQRT2]],x,len));
  }
- function ear(x,len,y,z,edge,up,R,reach,receiver=false){
+ // Short 45-degree axial lead-in; keep the full bearing diameter through the remaining length.
+ function leadIn(x,len,y,z,rr,receiver=false){const c=.55,left=x-len/2,right=x+len/2;
+  const a=tr(rot(t(M.cylinder(c+EPS,rr+c,rr,48)),[0,90,0]),[left-EPS,y,z]);
+  const b=tr(rot(t(M.cylinder(c+EPS,rr,rr+c,48)),[0,90,0]),[right-c,y,z]);return receiver?[a]:[a,b];}
+ function ear(x,len,y,z,edge,up,R,reach,receiver=false,rr=boreR){
   const sign=y<0?-1:1,wallY=edge-sign*.8;
   // Broad 45-degree root below barrel in print coordinates, not a floating tube.
   let wedge=prism([[wallY,z-up*(reach+R)],[y+sign*R*.94,z-up*R*.72],[y+sign*R*.92,z],[wallY,z-up*(gap/2+.12)]],x,len);
   // Receiver axis is horizontal on the bed: 45-degree roof, tapered entry,
   // and a minimum 1 mm void beyond the flush insert for displaced polymer.
-  let barrel=xcyl(R,len,x,y,z),cuts=[tearBore(x,y,z,len+2,up)];
+  let barrel=xcyl(R,len,x,y,z),cuts=[tearBore(x,y,z,len+2,up,rr),...leadIn(x,len,y,z,rr,receiver)];
   if(receiver){
    const face=x+len/2,bevel=.4,r=p.insertPilot/2;
    barrel=un(xcyl(R,len-bevel+EPS,x-bevel/2+EPS/2,y,z),tr(rot(t(M.cylinder(bevel,R,R-bevel,48)),[0,90,0]),[face-bevel,y,z]));
@@ -151,13 +155,13 @@ export function generate(input={},verify=false){
   const offs=armW/2+sideGap+earW/2;
   const hp=pinHardware(x,pivotY,pivotZ,'pivot',armW,earW,p.lowProfile?6.3:7.2),hs=pinHardware(x,strikeY,strikeZ,'strike',armW,earW,recessed?5.8:5.3);
   bplus.push(ear(x-offs,earW,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1));
-  lplus.push(ear(x-offs,earW,strikeY,strikeZ,lockFront,-1,4.7,Math.min(5,L-8)));
+  lplus.push(ear(x-offs,earW,strikeY,strikeZ,lockFront,-1,4.7,Math.min(5,L-8),false,1.5+p.strikerClearance/2));
   if(receiverMode){
    bplus.push(ear(x+armW/2+fit+hp.receiverWidth/2,hp.receiverWidth,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1,true));
-   lplus.push(ear(x+armW/2+fit+hs.receiverWidth/2,hs.receiverWidth,strikeY,strikeZ,lockFront,-1,recessed?5.8:5.3,Math.min(5,L-8),true));
+   lplus.push(ear(x+armW/2+fit+hs.receiverWidth/2,hs.receiverWidth,strikeY,strikeZ,lockFront,-1,recessed?5.8:5.3,Math.min(5,L-8),true,1.5+p.strikerClearance/2));
   }else{
    bplus.push(ear(x+offs,earW,pivotY,pivotZ,lockFront,1,p.lowProfile?6.3:7.2,2.1));
-   lplus.push(ear(x+offs,earW,strikeY,strikeZ,lockFront,-1,4.7,Math.min(5,L-8)));
+   lplus.push(ear(x+offs,earW,strikeY,strikeZ,lockFront,-1,4.7,Math.min(5,L-8),false,1.5+p.strikerClearance/2));
   }
   // Self-closing rigid rocker: upper capture jaw + lower thumb button.
   const P=pivotY,Z=pivotZ,S=strikeY,T=strikeZ;
@@ -190,9 +194,11 @@ export function generate(input={},verify=false){
   const button=prism([[P+.3,Z-12.8],[P+1.0,Z-13.9],[P+4.7,Z-13.9],[P+5.5,Z-13.1],[P+5.5,Z-8.3],[P+4.6,Z-7.5],[P+.3,Z-7.5 ]],x,armW);
   let arm=un(outline,xcyl(p.lowProfile?5.25:5.95,armW,x,P,Z),lower,button);
   // Slot has flat retaining face. An easy, non-binding throat is wider below the pin.
-  const slot=prism([[S-12,T-2.4],[S+.7,T-2.4],[S+2.3,T-1.5],[S+2.3,T+.85],[S+1.7,T+1.5+topGap],[S-12,T+1.5+topGap]],x,armW+2);
+  const slot=prism([[S-12,T-1.65],[S+.7,T-1.65],[S+2.3,T-1.5],[S+2.3,T+.85],[S+1.7,T+1.5+topGap],[S-12,T+1.5+topGap]],x,armW+2);
   // Spring pocket cut from the paddle's inside face; closed bottom at lockFront+8.6.
-  arm=sub(arm,slot,xcyl(boreR,armW+2,x,P,Z));
+  const rockerR=1.5+p.rockerClearance/2;
+  arm=sub(arm,slot,xcyl(rockerR,armW+2,x,P,Z),leadIn(x,armW,P,Z,rockerR));
+  if(topGap<.14){const moving=xcyl(1.52,armW+2,x,S,T),path=un(Array.from({length:35},(_,i)=>orient(moving,i*.5,P,Z)));const limit=cube([armW+4,30,10],[x,S+.3-15,T+3]);arm=sub(arm,inter(path,limit));}
   if(plastic){
    // Broad relief pocket receives lateral expansion. Small deep keyed seat locates the end.
    arm=sub(arm,cube([10.0,2.45,4.7],[x,lockFront+7.45,springZ]),cube([4.3,.65,3.5],[x,lockFront+8.875,springZ]));
@@ -268,7 +274,7 @@ export function generate(input={},verify=false){
  // Nominal downward motion tested around rear hinge and by vertical translation.
  const downLimit=fn=>{let l=0,h=1;for(let i=0;i<13;i++){const m=(l+h)/2;if(inter(base,fn(m)).volume()>.002)h=m;else l=m;}return h;};
  const downAngle=downLimit(d=>orient(lid,-d,hingeY,hingeZ));
- tests.downTravel={front:(front-hingeY)*Math.sin(downAngle*Math.PI/180),vertical:downLimit(d=>tr(lid,[0,0,-d])),radial:p.pinClearance/2};
+ tests.downTravel={front:(front-hingeY)*Math.sin(downAngle*Math.PI/180),vertical:downLimit(d=>tr(lid,[0,0,-d])),radial:p.pinClearance/2,rockerRadial:p.rockerClearance/2,strikerRadial:p.strikerClearance/2};
  if(p.heightMode==='z'){
   const z=bf+(p.insideGrid?4.75:0),binBody=slab(nx*42-.5,ny*42-.5,3.75,z,Math.max(.02,p.binHeight-(z-bf)));
   tests.binFit={baseOverlap:inter(base,binBody).volume(),lidOverlap:inter(lid,binBody).volume(),clearance:p.closedClearance-p.binHeight};
@@ -294,7 +300,8 @@ export function generate(input={},verify=false){
   let ll=0,lh=.8;for(let i=0;i<11;i++){let b=(ll+lh)/2;if(inter(rest,orient(pin,b,hingeY,hingeZ)).volume()>.002)lh=b;else ll=b;}
   const contact=inter(rest,orient(pin,lh+.025,hingeY,hingeZ)).boundingBox();
   const freeTravel=(strikeY-hingeY)*Math.sin(lh*Math.PI/180);
-  tests.resting.push({angle:lo,pinOverlap:inter(rest,pin).volume(),lidOverlap:inter(rest,lid).volume(),freeTravel,loadContactY:contact.min[1]-pivotY});
+  const travelAt=angle=>{const h=orient(a.s,angle,pivotY,pivotZ);let l=0,r=.8;for(let i=0;i<13;i++){const d=(l+r)/2;if(inter(h,orient(pin,d,hingeY,hingeZ)).volume()>.002)r=d;else l=d;}return (strikeY-hingeY)*Math.sin(r*Math.PI/180);};
+  tests.resting.push({stackOneSided:freeTravel+p.pinClearance+p.rockerClearance/2+p.strikerClearance/2,stackFixedStriker:freeTravel+p.pinClearance+p.rockerClearance/2,travelOut:travelAt(lo-.2),travelIn:travelAt(lo+.2),angle:lo,pinOverlap:inter(rest,pin).volume(),lidOverlap:inter(rest,lid).volume(),freeTravel,loadContactY:contact.min[1]-pivotY});
   tests.endStop.push({atRelease:inter(orient(a.s,-releaseAngle,pivotY,pivotZ),base).volume(),at24:inter(orient(a.s,-24,pivotY,pivotZ),base).volume(),sweep:[17,18,19,20,21,22,23,24].map(d=>[d,inter(orient(a.s,-d,pivotY,pivotZ),base).volume(),inter(orient(a.s,-d,pivotY,pivotZ),base).boundingBox()])});
   let lengths=[],springOverlap=0,actualStop=24,springInterference=null,seatContact=0,penGuideOverlap=0;
   for(let deg=0;deg<=24;deg+=.5){
