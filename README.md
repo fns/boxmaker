@@ -192,3 +192,5 @@ These are CAD checks; real FDM adhesion, card fit, press retention and
 legibility must be tested physically.
 
 The desktop workbench keeps the 3D/print-bed viewport fixed. The left configuration panel and the manufacturing/BOM area underneath the viewer scroll independently. On narrow screens the compact viewer sticks to the top while the configuration and details stay in normal page flow.
+
+V2.10.1 makes the fixed preview more compact and adds a draggable resize handle below it (keyboard arrows also work; double-click resets). Desktop and mobile height preferences persist independently in browser localStorage, outside the project and its presets. No CAD geometry changed.

@@ -354,4 +354,64 @@ $('demoClose').onclick=()=>{if(!model||stale)return;if(animation)clearInterval(a
  const start=performance.now();animation=setInterval(()=>{let t=Math.min(1,(performance.now()-start)/2400);angle=6*(1-t);$('angle').value=angle;$('angleValue').value=fmt(angle)+'°';const r=camRelease(angle);$('press').value=r;$('pressValue').value=fmt(r)+'°';rebuildScene(false);if(t===1){clearInterval(animation);animation=null;autoCam=false;press=0;$('press').value=0;$('pressValue').value='0°';rebuildScene(false);}},70);
 };
 $('showHardware').onchange=() =>rebuildScene(false);$('showGrid').onchange=()=>rebuildScene(false);
+// Preview height is stored independently from project/preset data.
+function initPreviewResize(){
+ const shell=document.querySelector('.viewer-shell'),workspace=document.querySelector('.workspace'),handle=$('previewResize'),viewer=$('viewer');
+ const mq=matchMedia('(max-width:760px)'),standard={desktop:.46,mobile:.18};
+ const preference={...standard},storageKey='boxmaker.previewHeight';
+ const bounds={desktop:[.26,.83],mobile:[.12,.42]};
+ const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+ try{const saved=JSON.parse(localStorage.getItem(storageKey)||'null');
+  for(const key of Object.keys(standard))if(typeof saved?.[key]==='number'&&Number.isFinite(saved[key]))preference[key]=clamp(saved[key],...bounds[key]);
+ }catch{}
+ const mode=()=>mq.matches?'mobile':'desktop';
+ const save=()=>{try{localStorage.setItem(storageKey,JSON.stringify(preference));}catch{}};
+ function available(){return mq.matches?window.innerHeight:workspace.clientHeight;}
+ function limits(){
+  const a=Math.max(1,available()),mobile=mq.matches;
+  if(mobile)return [Math.min(110,a*.29),Math.max(Math.min(110,a*.29),Math.min(340,a*.42))];
+  const chrome=[...shell.children].filter(e=>e!==viewer).reduce((sum,e)=>sum+e.offsetHeight,2);
+  const max=Math.max(1,Math.min(a*.83,a-100));
+  return [Math.min(max,Math.max(a*.26,chrome+120)),max];
+ }
+ function apply(){
+  const key=mode(),a=Math.max(1,available()),[min,max]=limits();
+  const height=Math.round(clamp(preference[key]*a,min,max));
+  if(mq.matches)viewer.style.setProperty('--mobile-preview-height',height+'px');
+  else workspace.style.setProperty('--preview-height',height+'px');
+  handle.setAttribute('aria-valuemin',String(Math.round(min/a*100)));
+  handle.setAttribute('aria-valuemax',String(Math.round(max/a*100)));
+  handle.setAttribute('aria-valuenow',String(Math.round(height/a*100)));
+  handle.setAttribute('aria-valuetext',height+' pixels');
+ }
+ function setHeight(px){
+  const [min,max]=limits(),key=mode();
+  preference[key]=clamp(clamp(px,min,max)/Math.max(1,available()),...bounds[key]);
+  apply();
+ }
+ let drag=null;
+ handle.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  drag={id:e.pointerId,start:e.clientY,height:mq.matches?viewer.clientHeight:shell.offsetHeight};
+  handle.setPointerCapture(e.pointerId);handle.classList.add('dragging');e.preventDefault();
+ });
+ handle.addEventListener('pointermove',e=>{if(drag?.id===e.pointerId)setHeight(drag.height+e.clientY-drag.start);});
+ const end=e=>{if(drag?.id!==e.pointerId)return;drag=null;handle.classList.remove('dragging');save();};
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(event,end);
+ handle.addEventListener('dblclick',()=>{preference[mode()]=standard[mode()];apply();save();});
+ handle.addEventListener('keydown',e=>{
+  const h=mq.matches?viewer.clientHeight:shell.offsetHeight,[min,max]=limits();
+  if(e.key==='ArrowDown'||e.key==='ArrowRight')setHeight(h+24);
+  else if(e.key==='ArrowUp'||e.key==='ArrowLeft')setHeight(h-24);
+  else if(e.key==='Home')setHeight(min);
+  else if(e.key==='End')setHeight(max);
+  else return;
+  e.preventDefault();save();
+ });
+ const resize=new ResizeObserver(apply);
+ resize.observe(workspace);for(const el of shell.children)if(el!==viewer&&el!==handle)resize.observe(el);
+ new ResizeObserver(()=>{if(mq.matches)document.documentElement.style.setProperty('--preview-occupied',shell.offsetHeight+12+'px');}).observe(shell);
+ mq.addEventListener('change',apply);window.addEventListener('resize',apply);apply();
+}
+initPreviewResize();
 writeConfig(config);refreshPresets();build();
