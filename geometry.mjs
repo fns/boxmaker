@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.16';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.17';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -25,6 +25,418 @@ function scope(){
  const clear=()=>{for(const x of [...owned].reverse())x.delete();};
  return {t,tr,rot,un,sub,inter,cube,poly,extr,rr,slab,hull,loft,cylinder,xcyl,prism,sphere,orient,clear};
 }
+// BEGIN FACE LABELS
+const faceLabels=(()=>{
+// Shallow identification recesses and a support-friendly card holder.
+// All geometry is created inside the caller's Manifold lifetime scope.
+const DEPTH=.2, BEVEL=.5, STICKER_CLEAR=.4, EPS=.02;
+const EDGE=1.0, SLOT_CLEAR=.5, SLOT_RAIL=2.1, PAD_OFFSET=1.65, PAD_SKIRT=2.5, PAD_SIDE_SKIRT=1.0;
+const range=(lo,hi)=>hi>lo?[lo,hi]:null;
+function subtractIntervals(intervals, cuts){
+ let out=intervals;
+ for(const [a,b] of cuts){
+  out=out.flatMap(([l,h])=>b<=l||a>=h?[[l,h]]:[[l,Math.min(a,h)],[Math.max(b,l),h]].filter(([i,j])=>j-i>.001));
+ }
+ return out;
+}
+const floor10=n=>Math.floor((n+1e-8)*10)/10;
+const stableRect=(a,b)=>a.u0<b.u1+.5&&a.u1>b.u0-.5&&a.z0<b.z1+.5&&a.z1>b.z0-.5;
+
+function faceLabels({p,s,base,lid,roof,lidZ,front,rear}){
+ const {W,D,H,L,wall:w,floor:f,corner:r,gap,footRamp,hxs,lxs}=p;
+ const {tr,rot,un,sub,inter,cube,loft,poly,extr,hull,prism}=s;
+ const labels=[],warnings=[];
+ if(![p.labelFront,p.labelRear,p.labelLeft,p.labelRight,p.labelTop,p.labelSlot].some(Boolean))return {base,lid,labels,warnings};
+ const wantedW=Number(p.labelWidth??40),wantedH=Number(p.labelHeight??12),cardThickness=Number(p.labelSlotThickness??.5);
+ if(p.labelSlot&&(!Number.isFinite(cardThickness)||cardThickness<.2||cardThickness>1.2))throw Error('Card thickness must be 0.2–1.2 mm.');
+ const SLOT_GAP=cardThickness+.35,SLOT_PROJECTION=SLOT_GAP+1.35, SLOT_RAMP=Math.ceil(((SLOT_PROJECTION+.2)*Math.tan(50*Math.PI/180)+.45)*10)/10;
+ if(!Number.isFinite(wantedW)||!Number.isFinite(wantedH)||wantedW<8||wantedH<5)throw Error('Label dimensions must be at least 8 × 5 mm.');
+ if(p.labelTop&&(p.topGrid||p.topText))throw Error('Top adhesive label requires a free lid surface. Disable top Gridfinity and the press-in text label.');
+ const receiver=p.fastener!=='nyloc';
+ const axes={
+  front:{len:W,side:1,center:(u,z)=>[u,front,z],rot:[-90,0,0],joint:lxs},
+  rear:{len:W,side:-1,center:(u,z)=>[u,rear,z],rot:[90,0,0],joint:hxs},
+  left:{len:D,side:-1,center:(u,z)=>[-W/2,u,z],rot:[90,0,-90],joint:[]},
+  right:{len:D,side:1,center:(u,z)=>[W/2,u,z],rot:[90,0,90],joint:[]},
+  top:{len:W,center:(u,v)=>[u,v,roof],rot:[0,0,0],joint:[]}
+ };
+ function map(solid,face,u,z){let a=axes[face];return tr(rot(solid,a.rot),a.center(u,z));}
+ function solidOf(part){return part==='base'?base:lid;}
+ function setSolid(part,solid){if(part==='base')base=solid;else lid=solid;}
+ function box(face,u,z,W,D,th,n){return map(cube([W,D,th],[0,0,n]),face,u,z);}
+ // At the exterior corner a bumper occupies a chord wider than the circular
+ // shell tangent; include that chord at the deepest possible pocket plane.
+ const margin=r+EDGE+(p.bumper?Math.sqrt(Math.max(0,(r+1.6)**2-(r-DEPTH-.1)**2))+.4:0);
+ function intervals(face,excludeHardware,raised=false){
+  const a=axes[face], across=face==='front'||face==='rear';
+  const bounds=range(-a.len/2+margin,a.len/2-margin);if(!bounds)return [];
+  const cuts=[];
+  if(p.ribs&&!raised){
+   const ribCenters=across?[-W*.31,-W*.15,W*.15,W*.31]:[-D*.28,D*.28];
+   for(const u of ribCenters){
+    if(across&&a.joint.some(x=>Math.abs(x-u)<(receiver?20:face==='front'?13:15)))continue;
+    cuts.push([u-2.25,u+2.25]); // 3.2 mm rib + .65 mm clearance each side
+   }
+  }
+  if(excludeHardware)for(const u of a.joint)cuts.push([u-(receiver?21:17),u+(receiver?21:17)]);
+  return subtractIntervals([bounds],cuts);
+ }
+ function bands(face,slot=false,raised=false){
+  const a=axes[face], all=[];
+  const bottom=Math.max(footRamp+.8,p.chamfer+EDGE),top=H-p.chamfer-EDGE;
+  const add=(part,z0,z1,excludeHardware)=>{
+   if(z1<=z0)return;
+   for(const [u0,u1] of intervals(face,excludeHardware,raised))all.push({part,u0,u1,z0,z1});
+  };
+  // Full-height bands away from all mechanical features.
+  add('base',bottom,top,true);
+  // A low front/rear adhesive area can sit beneath the hardware itself.
+  // Leave the entire moving rocker envelope and the hinge root untouched.
+  if(!slot&&a.joint.length)add('base',bottom,Math.min(top,H-(face==='front'?30:22)),false);
+  if(!slot)add('lid',lidZ+p.chamfer+EDGE,roof-p.chamfer-EDGE,true);
+  return all;
+ }
+ function reservedSplit(b,reservations){
+  let out=[b];
+  for(const q of reservations)out=out.flatMap(a=>{
+   if(a.part!==q.part||!stableRect(a,q))return [a];
+   return [
+    {...a,u1:Math.min(a.u1,q.u0-.6)},{...a,u0:Math.max(a.u0,q.u1+.6)},
+    {...a,z1:Math.min(a.z1,q.z0-.6)},{...a,z0:Math.max(a.z0,q.z1+.6)}
+   ].filter(t=>t.u1-t.u0>0&&t.z1-t.z0>0);
+  });
+  return out;
+ }
+ function candidates(face,kind,reservations=[],raised=false){
+  const slot=kind==='slot';
+  const skirt=raised?PAD_SKIRT:0,sideSkirt=raised?PAD_SIDE_SKIRT:0,offset=raised?PAD_OFFSET:0;
+  const exW=slot?SLOT_CLEAR+2*SLOT_RAIL+2*sideSkirt:STICKER_CLEAR+2*BEVEL;
+  const exH=slot?SLOT_RAMP+2*skirt:STICKER_CLEAR+2*BEVEL;
+  const minW=slot?10:8,minH=slot?8:5;
+  let all=[];
+  for(const b of bands(face,slot,raised).flatMap(b=>reservedSplit(b,reservations))){
+   const width=floor10(Math.min(wantedW,b.u1-b.u0-exW)),height=floor10(Math.min(wantedH,b.z1-b.z0-exH));
+   if(width<minW||height<minH)continue;
+   const outW=width+exW,outH=height+exH;
+   // Prefer central placement in a band; offer edge-biased variants if
+   // exact solid probes find an unexpected local feature.
+   const us=[(b.u0+b.u1)/2,b.u0+outW/2,b.u1-outW/2];
+   const zs=[(b.z0+b.z1)/2,b.z0+outH/2,b.z1-outH/2];
+   for(const u of [...new Set(us)])for(const z of [...new Set(zs)]){
+    // Full-fit first, area second, base before lid when the result ties.
+    const score=(width>=wantedW-.001&&height>=wantedH-.001?1e6:0)+width*height+(b.part==='base'?.1:0)-Math.abs(u)*.0001;
+    all.push({kind,face,part:b.part,width,height,outW,outH,u,z,raised,offset,skirt,sideSkirt,u0:u-outW/2,u1:u+outW/2,z0:z-outH/2,z1:z+outH/2,score});
+   }
+  }
+  return all.sort((a,b)=>b.score-a.score);
+ }
+ function flat(q){
+  const solid=solidOf(q.part),iw=q.outW-.04,ih=q.outH-.04,offset=q.offset||0,skirt=q.skirt||0;
+  // Check backed material over the complete rectangle. Also check that no
+  // rib, bumper or hardware protrudes into the label's usable perimeter.
+  const inside=box(q.face,q.u,q.z,iw,ih,DEPTH+.10,-(DEPTH+.10)/2-.005);
+  const out=box(q.face,q.u,q.z,q.outW+.04,q.outH+.04,SLOT_PROJECTION+.06,offset+(SLOT_PROJECTION+.06)/2+.005);
+  if(inter(solid,inside).volume()<inside.volume()-.02||inter(solid,out).volume()>.015)return false;
+  if(q.kind==='slot'){
+   // An open-top holder must admit the card from above even when the lid is closed.
+   const pathTop=roof+q.height+1, pathBottom=q.z0+skirt+SLOT_RAMP+.03,pathH=pathTop-pathBottom;
+   const path=box('front',q.u,(pathTop+pathBottom)/2,q.width+SLOT_CLEAR-.03,pathH,SLOT_GAP-.1,offset+(SLOT_GAP-.1)/2+.04);
+   if(inter(base,path).volume()>.015||inter(lid,path).volume()>.015)return false;
+  }
+  return true;
+ }
+ function describe(q,extra){
+  const result={face:q.face,kind:q.kind,part:q.part,width:q.width,height:q.height,usableWidth:q.width,usableHeight:q.height,center:axes[q.face].center(q.u,q.z),...extra};
+  labels.push(result);
+  if(q.width<16||q.height<8)warnings.push(`${q.face} label is smaller than the recommended useful 16 × 8 mm area.`);
+  if(q.width<wantedW-.01||q.height<wantedH-.01)warnings.push(`${q.face} ${q.kind==='slot'?'card holder':'adhesive label'}: ${q.width.toFixed(1)} × ${q.height.toFixed(1)} mm fits (requested ${wantedW} × ${wantedH}); disable ribs or enlarge the box for more room.`);
+ }
+ function adhesive(face,reservations=[]){
+  let q;
+  if(face==='top'){
+   const safeX=W-2*(r+p.chamfer+EDGE),safeY=D-2*(r+p.chamfer+EDGE);
+   const ow=STICKER_CLEAR+2*BEVEL,width=floor10(Math.min(wantedW,safeX-ow)),height=floor10(Math.min(wantedH,safeY-ow));
+   if(width<8||height<5)throw Error('No safe top label area fits an 8 × 5 mm label.');
+   q={face,kind:'adhesive',part:'lid',width,height,outW:width+ow,outH:height+ow,u:0,z:0};
+   if(!flat(q))throw Error('Top label would overlap a non-flat part of the roof.');
+  }else q=candidates(face,'adhesive',reservations).find(flat);
+  if(!q)throw Error(`No safe ${face} adhesive label area fits 8 × 5 mm. Enlarge the box, disable ribs, or relocate the label.`);
+  // The label dimensions describe a sticker, not the opening. The extra
+  // .4 mm flat allowance accommodates rounded corners and placement.
+  const fw=q.width+STICKER_CLEAR,fh=q.height+STICKER_CLEAR,ow=fw+2*BEVEL,oh=fh+2*BEVEL;
+  const c=map(loft([[-DEPTH,fw,fh,.4],[0,ow,oh,.4+BEVEL],[.05,ow,oh,.4+BEVEL]]),face,q.u,q.z);
+  const solid=solidOf(q.part),before=solid.volume(),expected=inter(solid,c).volume();
+  const next=sub(solid,c),removed=before-next.volume();
+  if(Math.abs(removed-expected)>.03||removed<fw*fh*DEPTH*.9)throw Error(`${face} adhesive recess could not be cut reliably.`);
+  setSolid(q.part,next);
+  describe(q,{depth:DEPTH,chamfer:BEVEL,floorWidth:fw,floorHeight:fh,openingWidth:ow,openingHeight:oh,remainingWall:(face==='top'?f:w)-DEPTH,removedVolume:removed});
+  if(face==='top')warnings.push('Top adhesive recess prints face-down with a 0.2 mm raised pocket floor; inspect its short bridge in the slicer (no support inside the label pocket).');
+ }
+ function holder(){
+  let q=candidates('front','slot').find(flat);
+  // A low tapered backing pad can span existing ribs without machining or
+  // deleting them. Use it only when the nominal face would give a notably
+  // narrower card. The pad is outside all joint/sweep exclusion zones.
+  if(p.ribs&&(!q||q.width<wantedW-.01)){
+   const wide=candidates('front','slot',[],true).find(flat);
+   if(wide&&(!q||wide.width>q.width+4&&wide.height>=q.height-1))q=wide;
+  }
+  if(!q)throw Error('No safe front card holder fits a 10 × 8 mm card with an unobstructed top insertion path. Enlarge the box or disable ribs.');
+  // Card is inserted down between two continuous guide rails; it projects
+  // 2 mm above them for gripping. The wall is the full-width backing.
+  const half=(q.width+SLOT_CLEAR)/2,lip=1.5;
+  const offset=q.offset||0,skirt=q.skirt||0,sideSkirt=q.sideSkirt||0,faceY=front+offset;
+  const zB=q.z0+skirt+SLOT_RAMP,zT=zB+q.height-2;
+  const pieces=[];
+  if(q.raised){
+    // Full-height 1.65 mm backing covers but never removes the 1.5 mm
+    // projecting ribs. Lower edge flows into the shell on a >50° supporting ramp.
+    // The widened lower footprint supports the backing during FDM printing.
+    pieces.push(map(loft([[-.35,q.outW,q.outH,1.3],
+     [offset,q.outW-2*sideSkirt,q.outH-2*skirt,.5]]),'front',q.u,q.z));
+  }
+  for(const sign of [-1,1]){
+   const prof=[[half+SLOT_RAIL,-.35],[half+SLOT_RAIL,.35],
+    [half+SLOT_RAIL-.8,SLOT_PROJECTION],
+    [half-lip+.4,SLOT_PROJECTION],[half-lip,SLOT_PROJECTION-.4],[half-lip,SLOT_GAP],
+    [half,SLOT_GAP],[half,-.35]].map(([u,n])=>[q.u+sign*u,faceY+n]);
+   // Chamfer the exposed rail top by shortening the lip and narrowing the
+   // outside footprint. The guide remains open at the insertion end.
+   const profC=poly(prof);
+   pieces.push(extr(profC,zT-zB-.45,zB-EPS));
+   // Hull the side body and the retaining lip separately. A single convex
+   // hull around this L-profile would fill part of the card cavity.
+   const toXY=points=>points.map(([u,n])=>[q.u+sign*u,faceY+n]);
+   const body0=toXY([[half,-.35],[half+SLOT_RAIL,-.35],[half+SLOT_RAIL,.35],
+    [half+SLOT_RAIL-.8,SLOT_PROJECTION],[half,SLOT_PROJECTION]]);
+   const body1=toXY([[half,-.35],[half+SLOT_RAIL-.4,-.35],[half+SLOT_RAIL-.4,.35],
+    [half+SLOT_RAIL-1,SLOT_PROJECTION-.45],[half,SLOT_PROJECTION-.45]]);
+   const lip0=toXY([[half-lip,SLOT_GAP],[half+.25,SLOT_GAP],[half+.25,SLOT_PROJECTION],
+    [half-lip+.4,SLOT_PROJECTION],[half-lip,SLOT_PROJECTION-.4]]);
+   const lip1=toXY([[half-lip+.6,SLOT_GAP],[half+.25,SLOT_GAP],[half+.25,SLOT_PROJECTION-.45],
+    [half-lip+.8,SLOT_PROJECTION-.45],[half-lip+.6,SLOT_PROJECTION-.8]]);
+   for(const [a,b] of [[body0,body1],[lip0,lip1]])pieces.push(hull(extr(poly(a),EPS,zT-.48),extr(poly(b),EPS,zT-EPS)));
+   // Fan each rail into the wall over 3 mm rise, matching the bottom card
+   // stop's support-friendly slope; no unsupported transverse roof.
+   const root=prof.map(([u,y])=>[u,faceY-.3+(y-faceY)*.08]);
+   pieces.push(hull(extr(poly(root),EPS,zB-SLOT_RAMP),extr(profC,EPS,zB-EPS)));
+  }
+  // Full-width bottom stop. At each build layer the forward overhang is
+  // smaller than the vertical rise (minimum face angle about 50 degrees).
+  const stop=prism([[faceY-.35,zB-SLOT_RAMP],[faceY-.2,zB-SLOT_RAMP],
+   [faceY+SLOT_PROJECTION,zB-.45],[faceY+SLOT_PROJECTION-.45,zB],
+   [faceY-.35,zB]],q.u,q.outW-2*sideSkirt-.4);
+  pieces.push(stop);
+  const holder=un(pieces),before=base.volume(),next=un(base,holder);
+  // Probe that a rigid nominal card can slide down into the actual solid.
+  // Keep the bottom face a hair above the stop for robust boolean testing.
+  const card=cube([q.width,cardThickness,q.height-.02],[q.u,faceY+cardThickness/2+.1,zB+q.height/2+.01]);
+  const path=cube([q.width,cardThickness,roof+q.height-zB],[q.u,faceY+cardThickness/2+.1,(roof+q.height+zB)/2]);
+  const cardOverlap=inter(next,card).volume(),pathOverlap=inter(next,path).volume()+inter(lid,path).volume();
+  if(cardOverlap>.02||pathOverlap>.02||next.volume()-before<10)throw Error('Front slot failed the actual card clearance/connection check: '+JSON.stringify({cardOverlap,pathOverlap,added:next.volume()-before,q}));
+  base=next;
+  describe(q,{cardThickness,depth:SLOT_GAP,slotGap:SLOT_GAP,widthClearance:SLOT_CLEAR,projection:offset+SLOT_PROJECTION,guideProjection:SLOT_PROJECTION,backingOffset:offset,backingMarginX:sideSkirt,backingMarginZ:skirt,raisedBacking:!!q.raised,railLip:lip,railTopReveal:2,
+    rampRise:SLOT_RAMP,rampAngle:Math.atan2(SLOT_RAMP-.45,SLOT_PROJECTION+.2)*180/Math.PI,addedVolume:next.volume()-before,
+    cardOverlap,pathOverlap,remainingWall:w});
+  if(q.raised)warnings.push(`Front holder uses a 1.65 mm tapered backing to span existing ribs without removing them; total projection ${(offset+SLOT_PROJECTION).toFixed(2)} mm beyond nominal wall.`);
+  warnings.push(`Front holder: slide in a ${cardThickness.toFixed(2)} mm label from above; ${SLOT_GAP.toFixed(2)} mm nominal guide gap. Confirm real print fit before using thick card.`);
+  return q;
+ }
+ const reserved=[];
+ if(p.labelSlot)reserved.push(holder());
+ if(p.labelFront)adhesive('front',reserved);
+ if(p.labelRear)adhesive('rear');
+ if(p.labelLeft)adhesive('left');
+ if(p.labelRight)adhesive('right');
+ if(p.labelTop)adhesive('top');
+ return {base,lid,labels,warnings};
+}
+
+ return faceLabels;
+})();
+// END FACE LABELS
+// BEGIN TOP IDENTIFICATION
+// Original compact technical monoline vector alphabet for BoxMaker.
+// The strokes are geometric CAD primitives, not outlines from a system font.
+// A single deterministic font works locally, in browser WASM and in Node.
+const IDENT_GLYPHS={
+ 'A':[[[0,0],[2,6],[4,0]],[[.85,2.2],[3.15,2.2]]],
+ 'B':[[[0,0],[0,6],[2.65,6],[3.65,5.4],[3.65,4.35],[2.65,3.2],[0,3.2]],[[2.65,3.2],[4,2.4],[4,1],[2.85,0],[0,0]]],
+ 'C':[[[4,5.25],[3.1,6],[1.2,6],[0,4.85],[0,1.15],[1.2,0],[3.1,0],[4,.75]]],
+ 'D':[[[0,0],[0,6],[2.35,6],[3.5,5],[4,3.9],[4,2.1],[3.5,1],[2.35,0],[0,0]]],
+ 'E':[[[4,6],[0,6],[0,0],[4,0]],[[0,3.1],[3.3,3.1]]],
+ 'F':[[[4,6],[0,6],[0,0]],[[0,3.1],[3.3,3.1]]],
+ 'G':[[[4,5.25],[3.1,6],[1.2,6],[0,4.85],[0,1.15],[1.2,0],[3.1,0],[4,.85],[4,2.75],[2.5,2.75]]],
+ 'H':[[[0,0],[0,6]],[[4,0],[4,6]],[[0,3],[4,3]]],
+ 'I':[[[.5,6],[3.5,6]],[[2,6],[2,0]],[[.5,0],[3.5,0]]],
+ 'J':[[[0,.85],[.9,0],[2.85,0],[4,1.15],[4,6]],[[2.25,6],[4,6]]],
+ 'K':[[[0,0],[0,6]],[[4,6],[0,2.6],[4,0]]],
+ 'L':[[[0,6],[0,0],[4,0]]],
+ 'M':[[[0,0],[0,6],[2,3],[4,6],[4,0]]],
+ 'N':[[[0,0],[0,6],[4,0],[4,6]]],
+ 'O':[[[1.2,0],[0,1.2],[0,4.8],[1.2,6],[2.8,6],[4,4.8],[4,1.2],[2.8,0],[1.2,0]]],
+ 'P':[[[0,0],[0,6],[2.8,6],[4,4.85],[4,3.7],[2.8,2.6],[0,2.6]]],
+ 'Q':[[[1.2,0],[0,1.2],[0,4.8],[1.2,6],[2.8,6],[4,4.8],[4,1.2],[2.8,0],[1.2,0]],[[2.55,1.4],[4.3,-.25]]],
+ 'R':[[[0,0],[0,6],[2.8,6],[4,4.85],[4,3.7],[2.8,2.7],[0,2.7]],[[2.25,2.7],[4,0]]],
+ 'S':[[[4,5.25],[3.1,6],[1.0,6],[0,5],[0,4],[1.0,3.25],[3,2.75],[4,2],[4,1],[3,0],[.9,0],[0,.8]]],
+ 'T':[[[0,6],[4,6]],[[2,6],[2,0]]],
+ 'U':[[[0,6],[0,1.3],[1.15,0],[2.85,0],[4,1.3],[4,6]]],
+ 'V':[[[0,6],[2,0],[4,6]]],
+ 'W':[[[0,6],[.6,0],[2,3],[3.4,0],[4,6]]],
+ 'X':[[[0,6],[4,0]],[[4,6],[0,0]]],
+ 'Y':[[[0,6],[2,3.2],[4,6]],[[2,3.2],[2,0]]],
+ 'Z':[[[0,6],[4,6],[0,0],[4,0]]],
+ '0':[[[1.2,0],[0,1.2],[0,4.8],[1.2,6],[2.8,6],[4,4.8],[4,1.2],[2.8,0],[1.2,0]]],
+ '1':[[[.6,4.8],[2,6],[2,0]],[[.55,0],[3.45,0]]],
+ '2':[[[0,4.9],[1.1,6],[2.9,6],[4,4.9],[4,3.85],[0,0],[4,0]]],
+ '3':[[[0,5.3],[.9,6],[3,6],[4,5],[4,4],[2.85,3.05],[1.6,3.05]],[[2.85,3.05],[4,2.1],[4,1],[3,0],[.9,0],[0,.7]]],
+ '4':[[[3.2,0],[3.2,6],[0,1.9],[4,1.9]]],
+ '5':[[[4,6],[0,6],[0,3.4],[2.9,3.4],[4,2.35],[4,1.1],[2.9,0],[.9,0],[0,.7]]],
+ '6':[[[3.8,5.4],[3,6],[1.2,6],[0,4.7],[0,1.2],[1.2,0],[2.85,0],[4,1.15],[4,2.3],[2.85,3.3],[1.1,3.3],[0,2.3]]],
+ '7':[[[0,6],[4,6],[1,0]]],
+ '8':[[[1.2,3.05],[0,4.1],[0,4.95],[1.15,6],[2.85,6],[4,4.95],[4,4.1],[2.8,3.05],[1.2,3.05],[0,2],[0,1.1],[1.15,0],[2.85,0],[4,1.1],[4,2],[2.8,3.05]]],
+ '9':[[[.2,.6],[1,0],[2.8,0],[4,1.3],[4,4.8],[2.8,6],[1.15,6],[0,4.85],[0,3.7],[1.15,2.7],[2.9,2.7],[4,3.7]]],
+ '-':[[[.8,3],[3.2,3]]], '_':[[[0,0],[4,0]]], '+':[[[.55,3],[3.45,3]],[[2,1.55],[2,4.45]]],
+ '=':[[[.55,2],[3.45,2]],[[.55,4],[3.45,4]]], '/':[[[0,0],[4,6]]], '\\':[[[0,6],[4,0]]],
+ '.':[[[2,0],[2,0]]], ',':[[[2,.18],[1.55,-.75]]], ':':[[[2,1],[2,1]],[[2,4.65],[2,4.65]]],
+ ';':[[[2,4.65],[2,4.65]],[[2,1],[1.55,.07]]],
+ '!':[[[2,6],[2,1.6]],[[2,0],[2,0]]],
+ '?':[[[0,5],[1,6],[3,6],[4,5],[4,4.25],[2,2.6],[2,1.7]],[[2,0],[2,0]]],
+ '(':[[[3.2,6],[2,4.45],[1.65,3],[2,1.55],[3.2,0]]],
+ ')':[[[.8,6],[2,4.45],[2.35,3],[2,1.55],[.8,0]]],
+ '[':[[[3.1,6],[1.3,6],[1.3,0],[3.1,0]]],
+ ']':[[[.9,6],[2.7,6],[2.7,0],[.9,0]]],
+ '&':[[[4,0],[.35,4.1],[.35,5.05],[1.35,6],[2.45,6],[3.35,5.15],[3.35,4.3],[.4,1.95],[.4,.95],[1.4,0],[2.5,0],[4,1.4],[4,3.1]]],
+ '%':[[[0,0],[4,6]],[[.3,4.5],[.3,5.6],[1.3,5.6],[1.3,4.5],[.3,4.5]],[[2.7,.4],[2.7,1.5],[3.7,1.5],[3.7,.4],[2.7,.4]]],
+ '#':[[[1.4,0],[2.2,6]],[[3.1,0],[3.9,6]],[[0,2],[4.2,2]],[[.3,4],[4.5,4]]],
+ '@':[[[4,0],[.9,0],[0,1],[0,5],[1,6],[3,6],[4,5],[4,2],[3.1,2],[3.1,4.4],[1.65,4.4],[1.65,2],[3.1,2]]],
+ '°':[[[1.15,4.4],[1.15,6],[2.85,6],[2.85,4.4],[1.15,4.4]]],
+ '×':[[[.6,1.6],[3.4,4.4]],[[.6,4.4],[3.4,1.6]]],
+ "'":[[[2,6],[1.65,5.25]]],
+ '"':[[[1.2,6],[.85,5.25]],[[3.1,6],[2.75,5.25]]]
+};
+const IDENT_MARKS={
+ '\u0301':[[[1.65,7.0],[2.85,8.35]]], // acute on ÁÉÍÓÚ
+ '\u0308':[[[1.0,7.3],[1.0,7.3]],[[3.0,7.3],[3.0,7.3]]], // ÖÜ
+ '\u030b':[[[.65,7],[1.5,8.35]],[[2.6,7],[3.45,8.35]]], // ŐŰ
+ '\u0300':[[[2.35,7],[1.15,8.35]]],
+ '\u0302':[[[.9,7],[2,8.2],[3.1,7]]],
+ '\u030c':[[[.9,8.2],[2,7],[3.1,8.2]]],
+ '\u0303':[[[.5,7.3],[1.35,8],[2.65,7.3],[3.5,8]]]
+};
+function identificationStrokes(value){
+ const normalized=String(value??'BOX 01').trim().normalize('NFC').replace(/\s+/gu,' ').toLocaleUpperCase('hu-HU');
+ if(!normalized||Array.from(normalized).length>32)throw Error('Top ID: enter 1–32 printable characters.');
+ let strokePaths=[],cursor=0;
+ for(const ch of Array.from(normalized)){
+  if(ch===' '){cursor+=3.5;continue;}
+  const [base,...marks]=Array.from(ch.normalize('NFD'));
+  if(!IDENT_GLYPHS[base]||marks.some(m=>!IDENT_MARKS[m]))throw Error('Top ID: unsupported character "'+ch+'". Use Latin letters, Hungarian accents, digits or common punctuation.');
+  let paths=[...IDENT_GLYPHS[base],...marks.flatMap(m=>IDENT_MARKS[m])];
+  // Punctuation and narrow glyphs use their own actual bounds, not wasted monospaced width.
+  const xx=paths.flat(1).map(a=>a[0]),xmin=Math.min(...xx),xmax=Math.max(...xx);
+  if(marks.length){ // preserve accent alignment with its letter
+   let extension=Math.max(xmax-xmin,1.2);
+   strokePaths.push(...paths.map(a=>a.map(([x,y])=>[cursor+x-xmin,y])));
+   cursor+=extension+1.9;
+  }else{
+   let extension=Math.max(xmax-xmin,1.0);
+   strokePaths.push(...paths.map(a=>a.map(([x,y])=>[cursor+x-xmin,y])));
+   cursor+=extension+1.9;
+  }
+ }
+ const all=strokePaths.flat(1),xmin=Math.min(...all.map(a=>a[0])),xmax=Math.max(...all.map(a=>a[0])),ymin=Math.min(...all.map(a=>a[1])),ymax=Math.max(...all.map(a=>a[1]));
+ return {text:normalized,paths:strokePaths,box:[xmin,ymin,xmax,ymax]};
+}
+// Capsule-shaped segment, deterministic polygon. All neighboring segments share
+// round overlapping endpoints so chamfered grooves are clean on connected text.
+function identificationCapsule(a,b,r,n=6){
+ const dx=b[0]-a[0],dy=b[1]-a[1],theta=Math.atan2(dy,dx);
+ if(Math.hypot(dx,dy)<1e-8)return Array.from({length:12},(_,i)=>[a[0]+r*Math.cos(i*Math.PI/6),a[1]+r*Math.sin(i*Math.PI/6)]);
+ return [...Array.from({length:n+1},(_,i)=>{const t=theta-Math.PI/2+i*Math.PI/n;return [b[0]+r*Math.cos(t),b[1]+r*Math.sin(t)]}),...Array.from({length:n+1},(_,i)=>{const t=theta+Math.PI/2+i*Math.PI/n;return[a[0]+r*Math.cos(t),a[1]+r*Math.sin(t)]})];
+}
+function identificationTextCutter(s,run,width,height,surfaceZ,depth=.4,margin=1.4,bevel=0){
+ const [x0,y0,x1,y1]=run.box,pen=.88,scale=Math.min((width-2*margin-2*bevel)/(x1-x0+pen),(height-2*margin-2*bevel)/(y1-y0+pen),bevel?4.5:2.2);
+ if(!Number.isFinite(scale)||scale<(bevel?.88:.64))throw Error('Top ID text is too small to print with a 0.4 mm nozzle. Use shorter text or a wider/taller label.');
+ let cuts=[],r=scale*pen/2;
+ // From the front (+Y), looking at the closed lid, left-to-right is -X and
+ // the tops of the letters are toward -Y, i.e. rotate glyphs 180° in XY.
+ const toXY=([x,y])=>[-(x-(x0+x1)/2)*scale,-(y-(y0+y1)/2)*scale];
+ for(const path of run.paths)for(let i=1;i<path.length;i++){
+  const a=toXY(path[i-1]),b=toXY(path[i]);
+  if(bevel){
+   // The direct recess has a 45-degree entry down to the regular stroke
+   // width, avoiding a fragile sharp corner. Bridge only a narrow glyph stroke.
+   const lip=surfaceZ-bevel;
+   const lower=s.extr(s.poly(identificationCapsule(a,b,r)),depth-bevel+.015,surfaceZ-depth);
+   const upper=s.hull(s.extr(s.poly(identificationCapsule(a,b,r)),.02,lip-.015),s.extr(s.poly(identificationCapsule(a,b,r+bevel+.015)),.02,surfaceZ+.015));
+   cuts.push(s.un(lower,upper));
+  }else cuts.push(s.extr(s.poly(identificationCapsule(a,b,r)),depth+.03,surfaceZ-depth));
+ }
+ return {solid:s.un(cuts),scale,stroke:2*r,mouthStroke:2*(r+bevel),width:(x1-x0+pen)*scale+2*bevel,height:(y1-y0+pen)*scale+2*bevel};
+}
+
+// A center-mounted press-in identification plaque. Only the closed lid's central
+// roof is machined. The recess is blind and the flat plate prints face upward.
+function topIdentification({p,s,lid,roof,lidZ}){
+ const warnings=[],labels=[];
+ if(!p.topText)return {lid,plate:null,labels,warnings};
+ if(p.topGrid||p.labelTop)throw Error('Top ID requires top stacking sockets and the top adhesive-label recess to be off.');
+ const mode=p.labelTextMode==='deboss'?'deboss':'press-in';
+ const edge=p.corner+p.chamfer+1.5,flatW=p.W-2*edge,flatH=p.D-2*edge;
+ const requestedW=Number(p.labelWidth??40),requestedH=Number(p.labelHeight??12);
+ // Limit short bridge span for the upside-down printed lid. Ordinary 12 mm
+ // plate height is preferred; a physical bridge/fit coupon is still advisable.
+ const width=Math.min(requestedW,flatW-.9),height=Math.min(requestedH,flatH-.9,mode==='press-in'?14:Infinity);
+ if(!Number.isFinite(width)||!Number.isFinite(height)||width<10||height<6)throw Error('Top ID: insufficient clear roof area for a printable nameplate (minimum 10 × 6 mm).');
+ if(width<requestedW-.005||height<requestedH-.005)warnings.push('Top ID '+(mode==='press-in'?'plate':'text area')+' fitted to '+width.toFixed(1)+' × '+height.toFixed(1)+' mm to preserve roof clearance.');
+ const run=identificationStrokes(p.labelText);
+ if(mode==='deboss'){
+  const depth=.4,chamfer=.22,text=identificationTextCutter(s,run,width,height,roof,depth,.9,chamfer);
+  const machined=s.sub(lid,text.solid);
+  labels.push({face:'top',kind:'deboss',mode,text:run.text,usableWidth:width,usableHeight:height,width,height,depth,roofResidual:p.floor-depth,chamfer,stroke:text.stroke,mouthStroke:text.mouthStroke,textWidth:text.width,textHeight:text.height,bodyOverlap:0,fitOverlap:0});
+  return {lid:machined,plate:null,labels,warnings};
+ }
+ const depth=1,clearance=Number(p.labelFit??.12),chamfer=.4,bottom=roof-.98,top=roof+.22,rad=Math.min(1.7,height/4,width/4);
+ if(!Number.isFinite(clearance)||clearance<.05||clearance>.35)throw Error('Top ID: fit clearance must be 0.05–0.35 mm per side.');
+ if(p.floor-depth<2-1e-8)throw Error('Top ID: at least 2 mm residual roof required.');
+ // A 45-degree lip around the opening and a flat blind pocket. Starting
+ // from the print bed (roof outside face down), only the bounded short span
+ // is bridged; the upper chamfer stays supported in this orientation.
+ const pocket=s.loft([[roof-depth,width+2*clearance,height+2*clearance,rad+clearance],
+ [roof-chamfer,width+2*clearance,height+2*clearance,rad+clearance],
+ [roof+.025,width+2*(clearance+chamfer+.025),height+2*(clearance+chamfer+.025),rad+clearance+chamfer+.025]]);
+ const machined=s.sub(lid,pocket);
+ const body=s.loft([[bottom,width-.8,height-.8,rad-.4],[bottom+.4,width,height,rad],
+ [top-.4,width,height,rad],[top,width-.8,height-.8,rad-.4]]);
+ const nibs=[];
+ // Four localized, tapered fit nibs at the long edges; nominal 0.06 mm
+ // interference per contact. They are small enough to calibrate/sand locally
+ // without making the whole plate an interference fit. No claim of physical
+ // fit: actual extrusion and material determine retention.
+ for(const x of [-width*.22,width*.22])for(const side of [-1,1]){
+  const cy=side*(height/2-.25);
+  nibs.push(s.loft([[bottom+.25,2.0,.30,.15],[bottom+.55,2.4,.86,.43],
+   [top-.4,2.0,.30,.15]],x,cy));
+ }
+ const bodyOverlap=s.inter(machined,body).volume();
+ const blank=s.un(body,nibs);
+ const fitOverlap=s.inter(machined,blank).volume();
+ if(bodyOverlap>.01||fitOverlap>1.2)throw Error('Top ID: unexpected CAD fit interference; adjust label size.');
+ const text=identificationTextCutter(s,run,width,height,top,.4,1.4);
+ const plate=s.sub(blank,text.solid);
+ const overlap=s.inter(machined,plate).volume();
+ const componentCount=solid=>{const parts=solid.decompose();let n=parts.length;parts.forEach(x=>x.delete());return n};
+ if(plate.status()!=='NoError'||plate.isEmpty()||componentCount(plate)!==1||componentCount(machined)!==1)throw Error('Top ID: printable solid check failed.');
+ const shortBridge=height+2*clearance;
+ labels.push({face:'top',kind:'press-in',mode,text:run.text,width,height,usableWidth:width-.8,usableHeight:height-.8,depth,roofResidual:p.floor-depth,plateThickness:top-bottom,protrusion:top-roof,chamfer,clearance,nominalNibInterference:Math.max(0,.18-clearance),bodyOverlap,fitOverlap:overlap,shortBridge,stroke:text.stroke,textWidth:text.width,textHeight:text.height,x:0,y:0,z:roof});
+ warnings.push('Top ID: '+shortBridge.toFixed(1)+' mm short-span roof bridge; physically verify print fit/retention. Small fit nibs may be sanded; never force the plaque.');
+ if(clearance>=.18)warnings.push('Top ID clearance gives no nominal nib interference; use a tighter test coupon if a press fit is required.');
+ const coupon=s.inter(machined,s.cube([width+5,height+5,p.floor+.04],[0,0,roof-p.floor/2]));
+ return {lid:machined,plate,coupon,labels,warnings};
+}
+
+// END TOP IDENTIFICATION
 export function generate(input={},verify=false){
  const p=parameters(input),s=scope(),{t,tr,rot,un,sub,inter,cube,slab,hull,loft,cylinder,xcyl,prism,sphere,orient,clear,poly,extr}=s;
  const {W,D,H,L,wall:w,floor:f,corner:r,gap,fit,nx,ny}=p, rear=-D/2,front=D/2, hingeY=rear-7.5,hingeZ=H+gap/2,lidZ=H+gap,roof=lidZ+L;
@@ -283,7 +695,18 @@ export function generate(input={},verify=false){
   return {name,color,pose,vertices,indices,volume:solid.volume(),bounds:solid.boundingBox(),components};
  };
  try{
+ // Keep the existing motion-test coupon identical: identification is cosmetic
+ // and must not affect the original hinge/striker sampling geometry.
+ const mechanicalBase=base,mechanicalLid=lid;
+ let labels=[],labelWarnings=[],labelPlate=null,labelPocketCoupon=null;
+ if(p.labelFront||p.labelRear||p.labelLeft||p.labelRight||p.labelTop||p.labelSlot){
+  const q=faceLabels({p,s,base,lid,roof,lidZ,front,rear});base=q.base;lid=q.lid;labels.push(...q.labels);labelWarnings.push(...(q.warnings||[]));
+ }
+ if(p.topText){
+  const q=topIdentification({p,s,lid,roof,lidZ});lid=q.lid;labelPlate=q.plate||null;labelPocketCoupon=q.coupon||null;labels.push(...q.labels);labelWarnings.push(...(q.warnings||[]));
+ }
  const parts=[mesh(base,'Base',p.baseColor),mesh(lid,'Lid',p.lidColor,'lid'),...hookParts.map((a,i)=>mesh(a.s,'Latch '+(i+1),p.latchColor,'latch'))];
+ if(labelPlate)parts.push(mesh(labelPlate,'Top identification plate',p.labelColor,'label'));
  if(top)parts.push(mesh(top,'Top Gridfinity',p.lidColor,'top'));
  if(plastic)plasticParts.forEach((v,i)=>parts.push(mesh(v,'TPU spring '+(i+1),'#40a295','spring')));
  const hx=p.hxs[0],lx=p.lxs[0], bottom=Math.max(0,p.footRamp+.1,H-28.0);
@@ -295,16 +718,17 @@ export function generate(input={},verify=false){
  const baseCutH=cube([couponW,21,H+gap+8-bottom],[hx,rear-5.8,(H+gap+8+bottom)/2]);
  const baseCutL=cube([couponW,26,H+gap+8-bottom],[lx,front+6.8,(H+gap+8+bottom)/2]);
  const trim=(solid,cut,x)=>{const cs=inter(solid,cut).decompose().sort((a,b)=>b.volume()-a.volume());for(let a of cs)t(a);return tr(cs[0],[-x,0,0]);};
- const baseJig=un(trim(base,baseCutH,hx),trim(base,baseCutL,lx),cube([17,D-1,3.2],[0,0,bottom+1.6]));
- const lidJig=un(trim(lid,cutH,hx),trim(lid,cutL,lx),cube([17,D-1,Math.min(f,3.2)],[0,0,roof-Math.min(f,3.2)/2]));
+ const baseJig=un(trim(mechanicalBase,baseCutH,hx),trim(mechanicalBase,baseCutL,lx),cube([17,D-1,3.2],[0,0,bottom+1.6]));
+ const lidJig=un(trim(mechanicalLid,cutH,hx),trim(mechanicalLid,cutL,lx),cube([17,D-1,Math.min(f,3.2)],[0,0,roof-Math.min(f,3.2)/2]));
  const hookJig=tr(hookParts[0].s,[-lx,0,0]);
  const coupons=[mesh(baseJig,'V2 Base motion coupon',p.baseColor),mesh(lidJig,'V2 Lid motion coupon',p.lidColor,'lid'),mesh(hookJig,'V2 Push latch coupon',p.latchColor,'latch')];
  if(plastic)coupons.push(mesh(tr(plasticParts[0],[-lx,0,0]),'TPU bow spring coupon','#40a295','spring'));
+ if(labelPocketCoupon&&labelPlate){coupons.push(mesh(labelPocketCoupon,'Top ID pocket fit coupon',p.lidColor,'lid'));coupons.push(mesh(labelPlate,'Top ID plaque fit coupon',p.labelColor,'label'));}
  // True closed-solid sectional view; it is visualization only, never exported as a print part.
  const half=cube([50,D+50,H+L+40],[receiverMode?25:-25,0,(H+L)/2]);
  const section=[mesh(inter(baseJig,half),'Base section',p.baseColor),mesh(inter(lidJig,half),'Lid section',p.lidColor,'lid'),mesh(inter(hookJig,half),'Rocker section',p.latchColor,'latch')];
  const projections=hookParts.map(a=>({closed:Math.max(a.s.boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front,released:Math.max(orient(a.s,-releaseAngle,pivotY,pivotZ).boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front}));
- const tests={springSupport,pivotSupport,projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
+ const tests={identification:{basePlateOverlap:labelPlate?inter(base,labelPlate).volume():0,lidPlateOverlap:labelPlate?inter(lid,labelPlate).volume():0,hookPlateOverlap:labelPlate?Math.max(...hookParts.map(h=>inter(h.s,labelPlate).volume())):0,openPlateOverlap:0},springSupport,pivotSupport,projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
  if(verify){
  // Nominal downward motion tested around rear hinge and by vertical translation.
  const downLimit=fn=>{let l=0,h=1;for(let i=0;i<13;i++){const m=(l+h)/2;if(inter(base,fn(m)).volume()>.002)h=m;else l=m;}return h;};
@@ -380,10 +804,11 @@ export function generate(input={},verify=false){
  for(let a of [...Array.from({length:20},(_,i)=>i*.5),...Array.from({length:18},(_,i)=>(i+1)*10)]){
   const open=orient(lid,a,hingeY,hingeZ);
   let v=inter(base,open).volume();if(top)v=Math.max(v,inter(base,orient(top,a,hingeY,hingeZ)).volume());tests.jigOverlap.push(inter(baseJig,orient(lidJig,a,hingeY,hingeZ)).volume());
+  if(labelPlate){const moving=orient(labelPlate,a,hingeY,hingeZ),collision=Math.max(inter(base,moving).volume(),...hookParts.map(h=>inter(moving,orient(h.s,-releaseAngle,pivotY,pivotZ)).volume()));tests.identification.openPlateOverlap=Math.max(tests.identification.openPlateOverlap,collision);v=Math.max(v,collision);}
   for(let h of hookParts)v=Math.max(v,inter(open,orient(h.s,-releaseAngle,pivotY,pivotZ)).volume());
   tests.lidOpen.push([a,v]);
  }
  }
- return {params:p,parts,coupons,section,hardware,springs,releaseAngle,topScrews,hinge:{y:hingeY,z:hingeZ},pivot:{y:pivotY,z:pivotZ},tests};
+ return {params:p,parts,coupons,section,hardware,springs,releaseAngle,topScrews,labels,labelWarnings,hinge:{y:hingeY,z:hingeZ},pivot:{y:pivotY,z:pivotZ},tests};
  }finally{clear();}
 }

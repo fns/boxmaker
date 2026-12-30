@@ -22,6 +22,11 @@ export function hardwareBOM(m){
  if(p.springType==='pen')items.push({qty:p.lc,label:'Reused click-pen spring · Ø'+p.penSpringOD.toFixed(2)+' × 10 mm free · wire Ø'+p.penSpringWire.toFixed(2),url:null,note:'Measured OD '+p.penSpringOD.toFixed(2)+' mm, ID '+(p.penSpringOD-2*p.penSpringWire).toFixed(2)+' mm; ID ≥3.2 mm. Keep original flat end; deburr the cut end and seat on base guide. Check real compression and return force.'});
  for(const len of [...new Set(m.topScrews.map(x=>x.len))])items.push({qty:m.topScrews.filter(x=>x.len===len).length,label:'M3 × '+len+' countersunk screw (DIN 7991)',url:len===10?SUPPLIERS.csk10:SUPPLIERS.csk12});
  if(m.topScrews.length)items.push({qty:m.topScrews.length,label:'M3 plain nut (DIN 934) — top plate only',url:SUPPLIERS.nut});
+ for(const q of m.labels||[]){
+  const size=(q.usableWidth??q.width).toFixed(1)+' × '+(q.usableHeight??q.height).toFixed(1)+' mm';
+  if(q.kind==='adhesive')items.push({qty:1,label:q.face+' adhesive label · '+size,url:null,note:'Nominal 0.20 mm shallow pocket. Use the actual calculated sticker size.'});
+  if(q.kind==='slot')items.push({qty:1,label:'Front removable card · '+size+' · '+q.cardThickness.toFixed(2)+' mm thick',url:null,note:'Non-printed label; use paper/card or flexible plastic sheet. Nominal guide gap '+q.slotGap.toFixed(2)+' mm. Verify actual thickness and printed fit.'});
+ }
  return items;
 }
 export function bomText(m){return ['BoxMaker non-printed hardware BOM','AI-assisted design and development; verify physical fit and hardware before use.',...hardwareBOM(m).map(x=>x.qty+' × '+x.label+(x.url?' — '+x.url:'')+(x.note?' · '+x.note:'')),m.params.springType==='plastic'?'Printed TPU 95A spring: '+m.params.lc+' (not purchased).':m.params.springType==='pen'?'Salvaged spring; verify free return and no coil bind at the measured release stop. No catalogue spring rate assumed.':'Stainless spring alternative: '+SUPPLIERS.stainless].join('\n');}

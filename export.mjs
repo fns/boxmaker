@@ -1,8 +1,8 @@
-import {drawings} from './hardware-drawings.mjs?v=2.16';
-import {bomText} from './bom.mjs?v=2.16';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.16';
+import {drawings} from './hardware-drawings.mjs?v=2.17';
+import {bomText} from './bom.mjs?v=2.17';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.17';
 import {zipSync,strToU8} from './node_modules/fflate/esm/browser.js';
-import {printMesh} from './model-config.mjs?v=2.16';
+import {printMesh} from './model-config.mjs?v=2.17';
 const safe=s=>s.replace(/[^\p{L}\p{N}_. -]/gu,'_').replace(/\s+/g,'-').slice(0,80)||'BoxMaker';
 const xml=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[x]));
 export function stl(part){
@@ -44,6 +44,9 @@ export function bundle(m,coupon=false,reserveBrim=true,arbitrary=true,center=tru
  for(const plate of plan.plates){const d=plateFileData(m,plate,parts);const name=plan.plates.length===1?'Print plate.3mf':'Print plate '+String(plate.number).padStart(2,'0')+'.3mf';files[name]=make3mf(d.parts,d.positions);}
  files['Print plan.txt']=strToU8(['Material: '+m.params.material,'Bed: '+m.params.bedX+' × '+m.params.bedY+' × '+m.params.bedZ+' mm','Center preference: '+(center?'on':'off')+'. Positions are biased toward the center of the bed without reducing brim or safety clearance.','Desired margin: '+plan.reservedWidth+' mm. Brim is a recommendation; apply in PrusaSlicer. No profile settings are written.',...plan.plates.flatMap(plate=>['','Plate '+plate.number+' · '+plate.material+' · '+plate.reservedWidth+' mm brim reserved · '+plate.edgeClearance.toFixed(1)+' mm free edge beyond safety envelope',...plate.entries.map(e=>parts[e.index].name+': '+(e.advice.width?e.advice.width+' mm brim':'no brim recommended')+' — '+e.advice.reason+' · '+e.angle+'° rotation')]),...plan.oversized.map(e=>'Does not fit with reserved margin: '+e.part.name+' — '+e.reason)].join('\n'));
  files['BoxMaker.json']=strToU8(JSON.stringify(m.params,null,2));
+ if(m.labels?.length){
+  files['Identification.txt']=strToU8(['BoxMaker · identification (AI-assisted design)','All dimensions are nominal CAD dimensions. Check fit on a small print before committing to a full box.',...m.labels.map(q=>q.display||[q.face,q.kind,q.text||'',Number.isFinite(q.usableWidth??q.width)&&Number.isFinite(q.usableHeight??q.height)?(q.usableWidth??q.width).toFixed(2)+' × '+(q.usableHeight??q.height).toFixed(2)+' mm':'',Number.isFinite(q.depth)?'depth '+q.depth.toFixed(2)+' mm':''].filter(Boolean).join(' · ')),...(m.labelWarnings||[]),'Adhesive label recesses 0.20 mm deep; size the actual label to the usable dimensions.',m.params.labelSlot?'Slide in card stock of measured thickness '+m.params.labelSlotThickness+' mm; test retention.':'',m.params.topText&&m.params.labelTextMode==='press-in'?'Print the separate top plaque face up, remove any brim/burrs, press it into its matching recess without forcing. Verify actual fit; adjust plate fit clearance or reprint if necessary.':''].filter(Boolean).join('\n'));
+ }
  files['Hardware BOM.txt']=strToU8(bomText(m));
  if(m.params.closureLands)for(const h of [.2,.4,.6,.8]){const shim=landShim(h);files['Closure shims/'+shim.name+'.3mf']=make3mf([shim]);}
  for(const d of drawings(m))files['Hardware drawings/'+d.id+'.svg']=strToU8(d.svg);

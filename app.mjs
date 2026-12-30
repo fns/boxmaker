@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {defaults,parameters,printMesh} from './model-config.mjs?v=2.16';
+import {defaults,parameters,printMesh} from './model-config.mjs?v=2.17';
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
-import {stl,make3mf,bundle,layout} from './export.mjs?v=2.16';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.16';
-import {drawings} from './hardware-drawings.mjs?v=2.16';
-import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.16';
+import {stl,make3mf,bundle,layout} from './export.mjs?v=2.17';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.17';
+import {drawings} from './hardware-drawings.mjs?v=2.17';
+import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.17';
 const $=id=>document.getElementById(id);
 const STATIC_ONLY=false; // true in the generated public build
 let config={...defaults},model=null,worker=null,debounce=null,view='closed',angle=0,press=0,autoCam=false,animation=null,stale=true,renderError=null,platePlan=null,plateIndex=0,sendBusy=false,epoch=0,requestAbort=null,workerReady=false,workerPending=null,cache=new Map(),lastShapeKey='',renderMs=0;
@@ -23,9 +23,21 @@ function heightControls(){
  const h=$('heightHint');h.textContent=z?`${p.binZ}U = ${fmt(p.binHeight,2)} mm including selected lip. Closed clearance: ${fmt(p.closedClearance,2)} mm from bin feet to lowest roof obstruction (${fmt(p.closedClearance-p.binHeight,2)} mm above bin).${p.baseH===24?' Minimum mechanical base height is 24 mm; extra headroom remains.':''}${p.topHardware?' Top plate hardware allowance '+fmt(p.topHardware,2)+' mm.':''}`:`Closed clearance from bin feet to lowest roof obstruction: ${fmt(p.closedClearance,2)} mm (includes lid and socket depth).`;
  }catch(e){$('heightHint').textContent=e.message;}
 }
-function toggleMode(){heightControls();const pen=$("springType").value==="pen";$("penSpringControls").hidden=!pen;$("penSpringOD").disabled=!pen;$("penSpringWire").disabled=!pen;$('landClearance').disabled=!$('closureLands').checked;$('insertControls').hidden=$('fastener').value!=='insert';$('insertPilot').disabled=$('fastener').value!=='insert';const grid=$('mode').value==='grid';$('gridDims').hidden=!grid;$('customDims').hidden=grid;$('divX').disabled=$('insideGrid').checked;$('divY').disabled=$('insideGrid').checked;const bed=[...['bedX','bedY','bedZ'].map(k=>$(k).value)].join(',');$('printer').value=[...$('printer').options].some(o=>o.value===bed)?bed:'custom';}
+function labelControls(){
+ const enabled=['labelFront','labelRear','labelLeft','labelRight','labelTop','labelSlot','topText'].some(k=>$(k).checked);
+ $('labelDims').hidden=!enabled;$('slotControls').hidden=!$('labelSlot').checked;$('textControls').hidden=!$('topText').checked;$('plateFitControls').hidden=$('labelTextMode').value!=='press-in';
+}
+function showLabelSummary(m){
+ const el=$('labelSummary');el.replaceChildren();const labels=m.labels||[],warnings=m.labelWarnings||[];
+ el.hidden=!(labels.length||warnings.length);
+ if(el.hidden)return;
+ const head=document.createElement('b');head.textContent='Calculated identification sizes';el.append(head);
+ for(const info of labels){const row=document.createElement('p');const wh=info.kind==='press-in'?[info.width,info.height]:[info.usableWidth??info.width,info.usableHeight??info.height];row.textContent=info.display||((info.face||'Top')+' · '+(info.kind||'label')+(wh.every(Number.isFinite)?' · '+fmt(wh[0],2)+' × '+fmt(wh[1],2)+' mm':'')+(Number.isFinite(info.depth)?' · '+(info.kind==='slot'?'guide gap ':info.kind==='press-in'?'pocket depth ':'recess ')+fmt(info.depth,2)+' mm':'')+(Number.isFinite(info.cardThickness)?' · card '+fmt(info.cardThickness,2)+' mm':'')+(info.text?' · '+info.text:''));el.append(row);}
+ for(const warning of warnings){const row=document.createElement('p');row.className='warn';row.textContent=String(warning);el.append(row);}
+}
+function toggleMode(){heightControls();labelControls();const pen=$("springType").value==="pen";$("penSpringControls").hidden=!pen;$("penSpringOD").disabled=!pen;$("penSpringWire").disabled=!pen;$('landClearance').disabled=!$('closureLands').checked;$('insertControls').hidden=$('fastener').value!=='insert';$('insertPilot').disabled=$('fastener').value!=='insert';const grid=$('mode').value==='grid';$('gridDims').hidden=!grid;$('customDims').hidden=grid;$('divX').disabled=$('insideGrid').checked;$('divY').disabled=$('insideGrid').checked;const bed=[...['bedX','bedY','bedZ'].map(k=>$(k).value)].join(',');$('printer').value=[...$('printer').options].some(o=>o.value===bed)?bed:'custom';}
 function indicate(text,kind=''){let status=$('status');status.textContent=text;status.className='pill '+kind;}
-const displayOnly=new Set(['name','material','bedX','bedY','bedZ','baseColor','lidColor','latchColor']);
+const displayOnly=new Set(['name','material','bedX','bedY','bedZ','baseColor','lidColor','latchColor','labelColor']);
 const shapeKey=c=>JSON.stringify(keys.filter(k=>!displayOnly.has(k)).map(k=>c[k]));
 function currentPlate(){return platePlan?.plates[plateIndex]||null;}
 function currentUnplaced(){return platePlan?.oversized[plateIndex-platePlan.plates.length]||null;}
@@ -57,7 +69,7 @@ function recomputePlan(){
 }
 function patchAppearance(m,c){
  const params=parameters(c);
- const recolor=q=>({...q,color:q.pose==='latch'?params.latchColor:q.pose==='spring'?'#40a295':q.pose==='lid'||q.pose==='top'?params.lidColor:params.baseColor});
+ const recolor=q=>({...q,color:q.pose==='label'?params.labelColor:q.pose==='latch'?params.latchColor:q.pose==='spring'?'#40a295':q.pose==='lid'||q.pose==='top'?params.lidColor:params.baseColor});
  return {...m,params,parts:m.parts.map(recolor),coupons:m.coupons.map(recolor),section:m.section.map(recolor)};
 }
 function saveCurrent(){try{localStorage.setItem('boxmaker.current',JSON.stringify({...config,_v:5,_strikerFit291:true}));}catch{}}
@@ -78,11 +90,11 @@ function schedule(){
  const key=shapeKey(config);
  if(model&&lastShapeKey===key){model=patchAppearance(model,config);stale=false;renderState();renderMs=0;saveCurrent();recomputePlan();renderData();rebuildScene(false);return;}
  if(cache.has(key)){accept(cache.get(key),req,0,false);return;}
- stale=true;enabled(false);indicate('Building…');$('loading').hidden=!!model;renderState(model?'Updating geometry… showing the previous model. Exports are disabled.':'');
+ stale=true;$('labelSummary').hidden=true;enabled(false);indicate('Building…');$('loading').hidden=!!model;renderState(model?'Updating geometry… showing the previous model. Exports are disabled.':'');
  debounce=setTimeout(()=>build(req),120);
 }
 function fail(message){
- stale=true;indicate('Check parameters','bad');$('loading').hidden=true;renderState(model?'Preview out of date — correct the parameters. Exports disabled.':'',true);$('validation').className='validation bad';$('validation').textContent=message+(model?' • Preview is the last valid model; export disabled.':'');enabled(false);
+ stale=true;$('labelSummary').hidden=true;indicate('Check parameters','bad');$('loading').hidden=true;renderState(model?'Preview out of date — correct the parameters. Exports disabled.':'',true);$('validation').className='validation bad';$('validation').textContent=message+(model?' • Preview is the last valid model; export disabled.':'');enabled(false);
  if(!model){$('viewError').hidden=false;$('viewError').textContent=message;}
 }
 function decodeModel(m){
@@ -93,7 +105,7 @@ function decodeModel(m){
 function warmFallback(req,params,start){
  workerPending={req,params,start};if(worker&&workerReady){worker.postMessage({request:req,params});return;}
  if(worker)return;
- try{worker=new Worker('./worker.mjs?v=2.16',{type:'module'});}catch(e){return mainFallback(req,params,start);}
+ try{worker=new Worker('./worker.mjs?v=2.17',{type:'module'});}catch(e){return mainFallback(req,params,start);}
  const timer=setTimeout(()=>{if(!workerReady&&workerPending){const w=workerPending;worker.terminate();worker=null;workerPending=null;mainFallback(w.req,w.params,w.start);}},4000);
  worker.onmessage=e=>{if(e.data.ready){clearTimeout(timer);workerReady=true;if(workerPending){worker.postMessage({request:workerPending.req,params:workerPending.params});}return;}
   if(e.data.request!==epoch)return;
@@ -101,7 +113,7 @@ function warmFallback(req,params,start){
  };
  worker.onerror=()=>{clearTimeout(timer);const w=workerPending;worker?.terminate();worker=null;workerReady=false;workerPending=null;if(w)mainFallback(w.req,w.params,w.start);};
 }
-async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.16');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
+async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.17');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
 async function build(req=++epoch){
  if(req!==epoch)return;
  try{parameters(config);}catch(e){fail(e.message);return;}
@@ -152,8 +164,8 @@ function rockerAngle(){
 }
 function poseMat(p){
  const m=model, a=angle, hinge=rotation(a,m.hinge.y,m.hinge.z);
- if(view==='exploded'){if(p.pose==='lid')return transl(0,0,30);if(p.pose==='top')return transl(0,0,52);if(p.pose==='latch')return transl(0,24,0);}
- if(p.pose==='lid'||p.pose==='top')return hinge;
+ if(view==='exploded'){if(p.pose==='lid')return transl(0,0,30);if(p.pose==='top'||p.pose==='label')return transl(0,0,52);if(p.pose==='latch')return transl(0,24,0);}
+ if(p.pose==='lid'||p.pose==='top'||p.pose==='label')return hinge;
  if(p.pose==='latch')return rotation(rockerAngle(),m.pivot.y,m.pivot.z);
  return new THREE.Matrix4();
 }
@@ -256,10 +268,10 @@ function showView(v){
 }
 function validGeometry(m){
  const T=m.tests;
- return (!m.params.closureLands||T.downTravel&&T.downTravel.front<=m.params.landClearance+.025&&T.downTravel.vertical<=m.params.landClearance+.025)&&(m.params.heightMode!=='z'||T.binFit&&T.binFit.baseOverlap<.05&&T.binFit.lidOverlap<.05&&T.binFit.clearance>=m.params.binClearance-.01)&&T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>=(m.params.lowProfile?.4:0.001)&&x.travelOut<x.freeTravel+.002&&x.travelIn>x.freeTravel-.002)&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:5.1)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2)&&(x.type!=='pen'||x.penGuideOverlap<.01&&x.penGuideVolume>4.5))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2))&&(m.params.fastener!=='recessed'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.shoulder>=3.0&&x.tipBeyond>=.5&&x.antiRotation>.1&&x.shoulderContact>.1&&x.headGap>=.2&&x.sideGap>=.2));
+ return (!T.identification||T.identification.basePlateOverlap<.05&&T.identification.hookPlateOverlap<.05&&T.identification.openPlateOverlap<.05)&&(!m.params.closureLands||T.downTravel&&T.downTravel.front<=m.params.landClearance+.025&&T.downTravel.vertical<=m.params.landClearance+.025)&&(m.params.heightMode!=='z'||T.binFit&&T.binFit.baseOverlap<.05&&T.binFit.lidOverlap<.05&&T.binFit.clearance>=m.params.binClearance-.01)&&T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>=(m.params.lowProfile?.4:0.001)&&x.travelOut<x.freeTravel+.002&&x.travelIn>x.freeTravel-.002)&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:5.1)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2)&&(x.type!=='pen'||x.penGuideOverlap<.01&&x.penGuideVolume>4.5))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2))&&(m.params.fastener!=='recessed'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.shoulder>=3.0&&x.tipBeyond>=.5&&x.antiRotation>.1&&x.shoulderContact>.1&&x.headGap>=.2&&x.sideGap>=.2));
 }
 function renderData(){
- const m=model,p=m.params,metrics=$('metrics').querySelectorAll('strong');
+ const m=model,p=m.params,metrics=$('metrics').querySelectorAll('strong');showLabelSummary(m);
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];for(let q of m.parts)for(let k=0;k<3;k++){min[k]=Math.min(min[k],q.bounds.min[k]);max[k]=Math.max(max[k],q.bounds.max[k]);}
  metrics[0].textContent=dims(max.map((x,i)=>x-min[i]));metrics[1].textContent=fmt(p.ix)+' × '+fmt(p.iy)+' × '+fmt(p.closedClearance)+' mm';metrics[2].textContent='≈ '+Math.round(m.parts.reduce((sum,q)=>sum+q.volume,0)*.001*({'ABS/ASA':1.08,PETG:1.27,PLA:1.24}[p.material]||1.08))+' g '+p.material+' solid';metrics[3].textContent=p.hc+' hinges · '+p.lc+(p.lc===1?' lock':' locks')+(p.fastener==='insert'?' · inserts':'');
  const valid=!stale&&validGeometry(m);indicate(valid?(renderMs?'Ready · '+(renderMs/1000).toFixed(1)+'s':'Solid model ready'):'Geometry check failed',valid?'good':'bad');const validation=$('validation');

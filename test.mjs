@@ -43,3 +43,40 @@ for(const p of [{springType:'pen',baseH:24,insideGrid:false,feet:true},{springTy
  if(m.params.closureLands&&(m.tests.downTravel.front>m.params.landClearance+.025||m.tests.downTravel.vertical>m.params.landClearance+.025)||p.heightMode==='z'&&(!m.tests.binFit||m.tests.binFit.baseOverlap>.05||m.tests.binFit.lidOverlap>.05||m.tests.binFit.clearance<m.params.binClearance-.01)||bad.some(x=>x[1]!==0)||m.tests.closedOverlap>.05||m.tests.gridFitOverlap>.05||m.tests.release.some(x=>x>.05)||m.tests.lidOpen.some(x=>x[1]>.05)||m.tests.lockedLift.some(x=>x<.1)||m.tests.stop.some(x=>x<.1)||m.tests.hookClosed.some(x=>x[0]+x[2]+x[4]>.05)||m.tests.resting.some(x=>x.pinOverlap>.01||x.lidOverlap>.01||x.freeTravel>.7||x.loadContactY<(p.lowProfile?.4:0)||x.travelOut>x.freeTravel+.002||x.travelIn<x.freeTravel-.002)||m.tests.spring.some(x=>x.actualStop<17.5||x.actualStop>22||x.min<(x.type==='plastic'?5.7:5.1)||x.overlap>.1||(x.type==='plastic'&&x.seatContact>1.2))||m.tests.closing.some(x=>x.blocked||x.camOverlap>.05||x.camDirectionViolations||x.maxRequired>15)||m.tests.jigOverlap.some(x=>x>.05)||(p.fastener==='insert'&&(m.tests.insertSeats.length!==m.hardware.length||m.tests.insertSeats.some(x=>x.pilotOverlap>.01||x.couponPilotOverlap>.01||x.shaftOverlap>.01||x.wallMin<1.6||x.receiverWidth<x.depth+1||x.engagement<5||x.headGap<.2||x.sideGap<.2)))||(p.fastener==='recessed'&&(m.tests.insertSeats.length!==m.hardware.length||m.tests.insertSeats.some(x=>x.pilotOverlap>.01||x.couponPilotOverlap>.01||x.shaftOverlap>.01||x.wallMin<1.6||x.shoulder<3||x.tipBeyond<.5||x.antiRotation<.1||x.shoulderContact<.1||x.headGap<.2||x.sideGap<.2))) )throw Error('Geometry or mesh assertion failed');console.log(JSON.stringify({params:p,downTravel:m.tests.downTravel,binFit:m.tests.binFit,parts:bad,closed:m.tests.closedOverlap,release:m.tests.release,open:Math.max(...m.tests.lidOpen.map(x=>x[1])),lift:m.tests.lockedLift,stop:m.tests.stop,hook:m.tests.hookClosed.map(x=>x[0]+x[2]+x[4]),resting:m.tests.resting,spring:m.tests.spring,closing:m.tests.closing.map(x=>({blocked:x.blocked,maxRequired:x.maxRequired,snapAt:x.snapAt,camOverlap:x.camOverlap})),jig:Math.max(...m.tests.jigOverlap),projection:m.tests.projection,inserts:m.tests.insertSeats}));
  }catch(e){console.error(JSON.stringify(p),e.message);process.exitCode=1;}
 }
+
+// Identification: every requested face exists, nominal depths are controlled,
+// slot insertion and installed plaque sweep are collision-free, and the
+// printed parts + dedicated ID fit coupon remain closed oriented solids.
+const idCases=[
+ {labelFront:true,labelRear:true,labelLeft:true,labelRight:true,labelTop:true,labelSlot:true},
+ {labelFront:true,labelRear:true,labelLeft:true,labelRight:true,labelTop:true,nx:1,ny:1},
+ {nx:4,ny:2,labelSlot:true,labelFront:true,labelRear:true,labelLeft:true,labelRight:true,topText:true,labelText:'M3×20'},
+ {nx:4,ny:2,fastener:'insert',springType:'pen',labelSlot:true,labelFront:true,labelRear:true,labelLeft:true,labelRight:true,topText:true,labelText:'ŐRZŐ ÁG',labelSlotThickness:1.2},
+ {topText:true,labelText:'R88.88',labelFit:.05},
+ {topText:true,labelText:'BOX 01',labelFit:.35},
+ {nx:1,ny:1,floor:3,wall:2.8,topText:true,labelText:'M3'},
+ {topText:true,labelTextMode:'deboss',labelText:'ÁRVÍZTŰRŐ TÜKÖRFÚRÓ',labelWidth:140,labelHeight:30},
+ {nx:6,ny:1,topText:true,labelText:'M4 × 12',labelWidth:70,labelHeight:22},
+ {nx:3,ny:2,labelSlot:true,labelSlotThickness:.2},
+];
+for(const q of idCases){
+ try{
+  const m=generate(q,true),p=m.params,T=m.tests,keys={labelFront:'front',labelRear:'rear',labelLeft:'left',labelRight:'right',labelTop:'top'};
+  for(const [key,face] of Object.entries(keys))if(q[key]&&!m.labels.some(a=>a.face===face&&a.kind==='adhesive'))throw Error('Missing selected adhesive label: '+face);
+  for(const a of m.labels){
+   if(!(a.width>0&&a.height>0))throw Error('Invalid identification dimensions');
+   if(a.kind==='adhesive'&&(Math.abs(a.depth-.2)>1e-8||a.chamfer<.4||a.remainingWall<2.6-1e-8))throw Error('Adhesive depth, chamfer, residual wall');
+   if(a.kind==='slot'&&(a.cardOverlap>.02||a.pathOverlap>.02||a.rampAngle<45||a.railTopReveal<1.5))throw Error('Slot clearance or ramp');
+   if(a.kind==='press-in'&&(a.bodyOverlap>.01||a.fitOverlap>1.2||a.roofResidual<2-1e-8||a.stroke<.4||a.chamfer<.4))throw Error('Top plaque fit, wall or font');
+   if(a.kind==='deboss'&&(a.depth!==.4||a.roofResidual<2.6-1e-8||a.stroke<.4))throw Error('Direct top lettering');
+  }
+  if(q.labelSlot&&!m.labels.some(a=>a.kind==='slot'))throw Error('Missing front slot');
+  if(q.topText&&q.labelTextMode!=='deboss'&&(!m.parts.some(x=>x.pose==='label')||!m.coupons.some(x=>x.name==='Top ID pocket fit coupon')))throw Error('Missing nameplate parts or coupon');
+  if(q.labelTextMode==='deboss'&&m.parts.some(x=>x.pose==='label'))throw Error('Unexpected plate in direct deboss');
+  if([...m.parts,...m.coupons].some(x=>manifold(x)!==0)||T.closedOverlap>.05||T.release.some(a=>a>.05)||T.lidOpen.some(a=>a[1]>.05)||T.closing.some(x=>x.blocked||x.camOverlap>.05)||T.identification.basePlateOverlap>.05||T.identification.hookPlateOverlap>.05||T.identification.openPlateOverlap>.05||T.jigOverlap.some(a=>a>.05)||T.spring.some(a=>a.actualStop<17.5||a.overlap>.1))throw Error('Identification geometry or motion regression');
+  console.log(JSON.stringify({identification:q,labels:m.labels.map(a=>[a.face,a.kind,a.width,a.height,a.depth]),parts:m.parts.length,coupons:m.coupons.length,overlap:T.identification}));
+ }catch(e){console.error(JSON.stringify(q),e.message);process.exitCode=1;}
+}
+for(const p of [{labelTop:true,topGrid:true},{topText:true,topGrid:true},{labelTop:true,topText:true},{topText:true,labelText:'🙂'},{topText:true,labelText:''},{labelSlot:true,nx:1,ny:1},{topText:true,labelText:'THIS TEXT IS TOO LONG FOR A TINY',labelWidth:16,labelHeight:8}]){
+ try{generate(p,false);throw Error('Invalid identification input accepted: '+JSON.stringify(p));}catch(e){if(e.message.startsWith('Invalid identification input accepted')){console.error(e.message);process.exitCode=1;}else console.log(JSON.stringify({identificationRejected:p,error:e.message}));}
+}

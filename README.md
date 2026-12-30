@@ -145,3 +145,50 @@ The metal/pen spring-seat support ramp now rises at 50° relative to the print b
 ### V2.9.3 — tangent lower pivot-ear support
 
 A slicer preview revealed the lower pivot barrels projecting below their shallow reinforcement wedges. The front base ears now have a 50° tangent ramp to the lower/outboard quadrant; the previous steepness error and protruding circular edge are removed without changing the bore, pivot center, lid ears, rocker, spring seat or hardware. Very shallow footed boxes may retain the prior shape to preserve the external Gridfinity transition; the app flags this exception. Inspect the printed underside; no blanket promise of support-free printing.
+
+## V2.10.0 — Identification
+
+The **Identification** panel adds independently switchable front, rear, left,
+right and top adhesive-label areas: 0.20 mm blind recess, 0.50 mm wide
+chamfer, and 0.40 mm total placement allowance. Requested width/height
+are shared, but the actual dimensions are solved independently on flat
+surfaces. Existing hinge/latch sweeps, corner protection, ribs and the
+interior floor remain intact. The UI shows the usable dimensions per face
+and explicitly reports reduced areas (or rejects impossible combinations).
+
+The front slide-in card holder admits the card from above when the lid is
+closed. Measured card thickness is 0.2–1.2 mm, with 0.35 mm nominal guide
+clearance and a 2 mm top reveal. On the standard ribbed 3×2 body the
+32.2 × 12 mm card holder uses a 1.65 mm tapered backing over existing ribs;
+total front projection is 3.85 mm with the default 0.50 mm card. The
+downward-facing exterior facets are at least 50.4° to the bed in tested
+cases. No structural rib is cut away. On very narrow front faces the slot
+may be infeasible; the generator rejects rather than cut into the latch.
+
+For top custom text, choose **Press-in chamfered plate** or **Debossed
+directly in lid**. The first is a separate 1.2 mm printed nameplate with
+0.4 mm perimeter chamfers and 1 mm blind pocket, leaving at least 2 mm roof
+thickness, approximately 0.22 mm proud of the roof. Per-side clearance is
+0.05–0.35 mm (default 0.12 mm); small tapered fit nibs are nominally 0.06 mm
+interference at the default setting. Above about 0.18 mm the nibs no longer
+have nominal interference. Calibrate on the included exact top pocket and
+plaque fit coupons. Print the plaque face up; deburr the entry, never force
+it, and check retention in the real printed part. Short bridge span is
+capped by the 14 mm pocket height; inspect the face-down lid in the slicer.
+The direct text option is 0.40 mm recessed with 0.22 mm tapered entry.
+The deterministic original vector lettering supports Latin uppercase,
+Hungarian accents, digits and common punctuation. Unsupported or too-small
+text is rejected rather than silently altered. The top stacking grid,
+adhesive top label and custom text cannot share a top surface.
+
+The labels default to off; previous base/lid/latch meshes and mechanical
+motion coupons are byte-for-byte unchanged with identification disabled.
+The extra press-in plaque is included in individual STL/3MF, arbitrarily
+rotated print layouts, save/import JSON and fit coupon exports. The ZIP
+includes nominal per-face dimensions and instructions in Identification.txt,
+plus the actual card/sticker dimensions in the nonprinted-item BOM.
+The original material, pin, spring and mechanical validation still applies.
+These are CAD checks; real FDM adhesion, card fit, press retention and
+legibility must be tested physically.
+
+The desktop workbench keeps the 3D/print-bed viewport fixed. The left configuration panel and the manufacturing/BOM area underneath the viewer scroll independently. On narrow screens the compact viewer sticks to the top while the configuration and details stay in normal page flow.
