@@ -6,7 +6,7 @@ import {drawings} from './hardware-drawings.mjs';
 import {unzipSync,strFromU8} from 'fflate';
 import fs from 'node:fs';
 for(const opts of [{},{nx:1,ny:1,material:'PETG'},{nx:5,ny:4,bedX:250,bedY:220},{nx:3,ny:2,topGrid:true,material:'PLA'},{nx:7,ny:7,bedX:180,bedY:180},{springType:'plastic'},{nx:6,ny:1},{fastener:'insert'},{fastener:'insert',nx:6,ny:1},{fastener:'insert',nx:5,ny:4,topGrid:true,springType:'plastic'},{fastener:'recessed'},{fastener:'recessed',nx:6,ny:1,lowProfile:true},{fastener:'recessed',springType:'plastic',lowProfile:true},{fastener:'insert',lowProfile:true},{lowProfile:true},{nx:3,ny:2,topText:true,labelText:'M3×20',labelSlot:true,labelFront:true}]){
- const m=generate(opts,true);const p=m.params;
+ const m=generate({...opts,latchStyle:"push"},true);const p=m.params;
  if(p.topText){
   const z=unzipSync(bundle(m)),c=unzipSync(bundle(m,true));
   if(!z['Top-identification-plate.3mf']||!z['Identification.txt']||!c['Top-ID-pocket-fit-coupon.3mf']||!c['Top-ID-plaque-fit-coupon.3mf']||!strFromU8(z['Identification.txt']).includes('M3×20'))throw Error('Identification 3MF/ZIP export regression');

@@ -194,3 +194,14 @@ legibility must be tested physically.
 The desktop workbench keeps the 3D/print-bed viewport fixed. The left configuration panel and the manufacturing/BOM area underneath the viewer scroll independently. On narrow screens the compact viewer sticks to the top while the configuration and details stay in normal page flow.
 
 V2.10.1 makes the fixed preview more compact and adds a draggable resize handle below it (keyboard arrows also work; double-click resets). Desktop and mobile height preferences persist independently in browser localStorage, outside the project and its presets. No CAD geometry changed.
+
+
+## V2.11.0 — V5 Pull-release latch (31 December 2026)
+
+New projects default to the V5 rocker. Its pivot and spring pocket move with the lid; the fixed striker is on the base. Reach beneath the 12 mm grip, pull outward to release, and lift with the same grip. Two latches use two hands. The physical single-latch V5 coupon with a salvaged Ø4.3 × 10 mm pen spring was accepted on 31 December. Full-box two-latch operation, long-term wear and load capacity are not yet physically validated.
+
+V5 preserves the tested front-face-down rocker geometry, M3 × 30 pins and normal external Nyloc nuts. Choose the reused pen or steel compression spring. Nominal seat distance is 8.4 mm closed, 5.93 mm at the checked 21° release and approximately 5.81 mm at the 22.25° hard stop. The CAD motion, spring annulus and closed/return paths are checked against the actual configured solids; no physical spring force or fatigue guarantee. Print the fit coupon and check the slicer, spring fit and reliable capture. The grip is not a carrying handle.
+
+Recessed Nyloc, heat-set inserts, low-profile and printed TPU remain available with **Legacy push-release**. Older saved/imported projects keep their legacy mechanism until the user deliberately changes the selector; Reset starts a fresh V5 project. Unsupported V5 combinations are explicitly rejected, not silently switched. All original layout, Gridfinity, identification, divider and sizing options remain available, subject to the CAD checks.
+
+The original legacy regression matrix remains intact with the push mechanism selected. The new V5 suite adds 18 configurations plus explicit compatibility guards, including one through four locks, minimum and tall boxes, shallow footed, deep boxes, custom partitions, stackable Gridfinity, identification, tolerance extremes, both coil spring types, oriented watertight STL/3MF and export/plate checks.

@@ -1,4 +1,4 @@
-import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.17';
+import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.19';
 const line=(x1,y1,x2,y2,ex='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${ex}/>`;
 const text=(x,y,t,ex='')=>`<text x="${x}" y="${y}" ${ex}>${t}</text>`;
 const rect=(x,y,w,h,ex='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" ${ex}/>`;

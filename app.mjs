@@ -1,21 +1,21 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {defaults,parameters,printMesh} from './model-config.mjs?v=2.17';
+import {defaults,parameters,printMesh} from './model-config.mjs?v=2.19';
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
-import {stl,make3mf,bundle,layout} from './export.mjs?v=2.17';
-import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.17';
-import {drawings} from './hardware-drawings.mjs?v=2.17';
-import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.17';
+import {stl,make3mf,bundle,layout} from './export.mjs?v=2.19';
+import {planPlates,plateFileData,brimAdvice} from './plates.mjs?v=2.19';
+import {drawings} from './hardware-drawings.mjs?v=2.19';
+import {hardwareBOM,bomText,SUPPLIERS} from './bom.mjs?v=2.19';
 const $=id=>document.getElementById(id);
 const STATIC_ONLY=false; // true in the generated public build
 let config={...defaults},model=null,worker=null,debounce=null,view='closed',angle=0,press=0,autoCam=false,animation=null,stale=true,renderError=null,platePlan=null,plateIndex=0,sendBusy=false,epoch=0,requestAbort=null,workerReady=false,workerPending=null,cache=new Map(),lastShapeKey='',renderMs=0;
 const keys=Object.keys(defaults);
 let lastHeightMode=defaults.heightMode;
-try{const saved=JSON.parse(localStorage.getItem('boxmaker.current')||'null');if(saved){const pristine=Object.keys(defaults).every(k=>k==='topGrid'||k==='material'||saved[k]===undefined||saved[k]===defaults[k]);if(saved._v!==5&&saved.name===defaults.name){saved.topGrid=false;saved.feet=false;}if(saved.rockerClearance===undefined&&[.15,.23].includes(saved.lockPlay))saved.lockPlay=defaults.lockPlay;if(!saved._strikerFit291&&saved.strikerClearance===.30)saved.strikerClearance=defaults.strikerClearance;config={...defaults,...saved};}}catch{}
+try{const saved=JSON.parse(localStorage.getItem('boxmaker.current')||'null');if(saved){const pristine=Object.keys(defaults).every(k=>k==='topGrid'||k==='material'||saved[k]===undefined||saved[k]===defaults[k]);if(saved._v!==5&&saved.name===defaults.name){saved.topGrid=false;saved.feet=false;}if(saved.rockerClearance===undefined&&[.15,.23].includes(saved.lockPlay))saved.lockPlay=defaults.lockPlay;if(!saved._strikerFit291&&saved.strikerClearance===.30)saved.strikerClearance=defaults.strikerClearance;if(saved.latchStyle===undefined)saved.latchStyle='push';config={...defaults,...saved};}}catch{}
 const fmt=(x,n=1)=>Number(x).toFixed(n).replace(/\.0$/,'');
 const dims=a=>a.map(x=>fmt(x)).join(' × ')+' mm';
 const safe=s=>s.replace(/[^\p{L}\p{N}_. -]/gu,'_').replace(/\s+/g,'-').slice(0,65)||'BoxMaker';
-function writeConfig(c){config={...defaults,...Object.fromEntries(keys.filter(k=>Object.hasOwn(c,k)).map(k=>[k,c[k]]))};for(const k of keys){let el=$(k);if(!el)continue;if(el.type==='checkbox')el.checked=!!config[k];else el.value=config[k];}lastHeightMode=config.heightMode;toggleMode();}
+function writeConfig(c){if(c.latchStyle===undefined)c={...c,latchStyle:'push'};config={...defaults,...Object.fromEntries(keys.filter(k=>Object.hasOwn(c,k)).map(k=>[k,c[k]]))};for(const k of keys){let el=$(k);if(!el)continue;if(el.type==='checkbox')el.checked=!!config[k];else el.value=config[k];}lastHeightMode=config.heightMode;toggleMode();}
 function readConfig(){const c={};for(const k of keys){let el=$(k);c[k]=el.type==='checkbox'?el.checked:typeof defaults[k]==='number'?Number(el.value):el.value;}return c;}
 function heightControls(){
  const mode=$('heightMode').value, z=mode==='z';$('binHeightControls').hidden=!z;$('baseH').disabled=z;
@@ -35,7 +35,7 @@ function showLabelSummary(m){
  for(const info of labels){const row=document.createElement('p');const wh=info.kind==='press-in'?[info.width,info.height]:[info.usableWidth??info.width,info.usableHeight??info.height];row.textContent=info.display||((info.face||'Top')+' · '+(info.kind||'label')+(wh.every(Number.isFinite)?' · '+fmt(wh[0],2)+' × '+fmt(wh[1],2)+' mm':'')+(Number.isFinite(info.depth)?' · '+(info.kind==='slot'?'guide gap ':info.kind==='press-in'?'pocket depth ':'recess ')+fmt(info.depth,2)+' mm':'')+(Number.isFinite(info.cardThickness)?' · card '+fmt(info.cardThickness,2)+' mm':'')+(info.text?' · '+info.text:''));el.append(row);}
  for(const warning of warnings){const row=document.createElement('p');row.className='warn';row.textContent=String(warning);el.append(row);}
 }
-function toggleMode(){heightControls();labelControls();const pen=$("springType").value==="pen";$("penSpringControls").hidden=!pen;$("penSpringOD").disabled=!pen;$("penSpringWire").disabled=!pen;$('landClearance').disabled=!$('closureLands').checked;$('insertControls').hidden=$('fastener').value!=='insert';$('insertPilot').disabled=$('fastener').value!=='insert';const grid=$('mode').value==='grid';$('gridDims').hidden=!grid;$('customDims').hidden=grid;$('divX').disabled=$('insideGrid').checked;$('divY').disabled=$('insideGrid').checked;const bed=[...['bedX','bedY','bedZ'].map(k=>$(k).value)].join(',');$('printer').value=[...$('printer').options].some(o=>o.value===bed)?bed:'custom';}
+function toggleMode(){const pull=$('latchStyle').value==='pull';$('latchStyleHint').textContent=pull?'V5: standard profile, Nyloc nuts and a coil spring. For recessed or insert nuts, low profile or TPU, choose legacy push.':'Legacy push latch: compatible with all original fastener and spring options.';heightControls();labelControls();const pen=$("springType").value==="pen";$("penSpringControls").hidden=!pen;$("penSpringOD").disabled=!pen;$("penSpringWire").disabled=!pen;$('landClearance').disabled=!$('closureLands').checked;$('insertControls').hidden=$('fastener').value!=='insert';$('insertPilot').disabled=$('fastener').value!=='insert';const grid=$('mode').value==='grid';$('gridDims').hidden=!grid;$('customDims').hidden=grid;$('divX').disabled=$('insideGrid').checked;$('divY').disabled=$('insideGrid').checked;const bed=[...['bedX','bedY','bedZ'].map(k=>$(k).value)].join(',');$('printer').value=[...$('printer').options].some(o=>o.value===bed)?bed:'custom';}
 function indicate(text,kind=''){let status=$('status');status.textContent=text;status.className='pill '+kind;}
 const displayOnly=new Set(['name','material','bedX','bedY','bedZ','baseColor','lidColor','latchColor','labelColor']);
 const shapeKey=c=>JSON.stringify(keys.filter(k=>!displayOnly.has(k)).map(k=>c[k]));
@@ -105,7 +105,7 @@ function decodeModel(m){
 function warmFallback(req,params,start){
  workerPending={req,params,start};if(worker&&workerReady){worker.postMessage({request:req,params});return;}
  if(worker)return;
- try{worker=new Worker('./worker.mjs?v=2.17',{type:'module'});}catch(e){return mainFallback(req,params,start);}
+ try{worker=new Worker('./worker.mjs?v=2.19',{type:'module'});}catch(e){return mainFallback(req,params,start);}
  const timer=setTimeout(()=>{if(!workerReady&&workerPending){const w=workerPending;worker.terminate();worker=null;workerPending=null;mainFallback(w.req,w.params,w.start);}},4000);
  worker.onmessage=e=>{if(e.data.ready){clearTimeout(timer);workerReady=true;if(workerPending){worker.postMessage({request:workerPending.req,params:workerPending.params});}return;}
   if(e.data.request!==epoch)return;
@@ -113,7 +113,7 @@ function warmFallback(req,params,start){
  };
  worker.onerror=()=>{clearTimeout(timer);const w=workerPending;worker?.terminate();worker=null;workerReady=false;workerPending=null;if(w)mainFallback(w.req,w.params,w.start);};
 }
-async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.17');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
+async function mainFallback(req,p,start){try{const {generate}=await import('./geometry.mjs?v=2.19');if(req===epoch)accept(generate(p,true),req,Math.round(performance.now()-start));}catch(e){if(req===epoch)fail(e.message);}}
 async function build(req=++epoch){
  if(req!==epoch)return;
  try{parameters(config);}catch(e){fail(e.message);return;}
@@ -149,7 +149,7 @@ function camRelease(a){
  // Hold the cam-out branch until the complete return sweep is clear; then snap.
  const c=model.tests.closing[0],points=c.sweep;
  if(a<=c.snapAt+1e-5)return 0;
- if(a<.15)return 11.0;
+ if(a<.15&&model.params.latchStyle!=='pull')return 11.0;
  for(let i=1;i<points.length;i++){if(a<=points[i][0]){
   const [x0,y0]=points[i-1],[x1,y1]=points[i];if(y0==null||y1==null)return model.releaseAngle;
   return Math.max(0,y0+(y1-y0)*(a-x0)/(x1-x0));
@@ -159,18 +159,19 @@ function rockerAngle(){
  if(!model)return 0;
  if(view==='exploded')return 0;
  const rest=model.tests.resting?.[0]?.angle||0;
- const desired=autoCam?camRelease(angle):angle>0&&angle<5?model.releaseAngle:press;
- return desired>0?-Math.min(model.releaseAngle,desired):rest;
+ const pull=model.params.latchStyle==="pull";
+ const desired=autoCam?camRelease(angle):angle>0&&angle<(pull?model.tests.holdThrough+.25:5)?model.releaseAngle:press;
+ return desired>0?(pull?1:-1)*Math.min(model.releaseAngle,desired):rest;
 }
 function poseMat(p){
  const m=model, a=angle, hinge=rotation(a,m.hinge.y,m.hinge.z);
  if(view==='exploded'){if(p.pose==='lid')return transl(0,0,30);if(p.pose==='top'||p.pose==='label')return transl(0,0,52);if(p.pose==='latch')return transl(0,24,0);}
  if(p.pose==='lid'||p.pose==='top'||p.pose==='label')return hinge;
- if(p.pose==='latch')return rotation(rockerAngle(),m.pivot.y,m.pivot.z);
+ if(p.pose==='latch'){const r=rotation(rockerAngle(),m.pivot.y,m.pivot.z);return m.params.latchStyle==='pull'?hinge.multiply(r):r;}
  return new THREE.Matrix4();
 }
 function springMesh(s){
- const a=new THREE.Vector3(s.x,s.a[0],s.a[1]), b=view==='exploded'?a.clone().add(new THREE.Vector3(0,s.free,0)):new THREE.Vector3(s.x,s.b[0],s.b[1]).applyMatrix4(poseMat({pose:'latch'}));
+ const a=new THREE.Vector3(s.x,s.a[0],s.a[1]);if(model.params.latchStyle==='pull')a.applyMatrix4(poseMat({pose:'lid'}));const b=view==='exploded'?a.clone().add(new THREE.Vector3(0,s.free,0)):new THREE.Vector3(s.x,s.b[0],s.b[1]).applyMatrix4(poseMat({pose:'latch'}));
  if(s.type==='plastic'){
   const len=a.distanceTo(b),pp=plasticProfiles(len),g=new THREE.Group(),angle=Math.atan2(b.z-a.z,b.y-a.y);
   for(const poly of [...pp.beams,...pp.pads]){const sh=new THREE.Shape(poly.map(([x,y])=>new THREE.Vector2(x,y))),geom=new THREE.ExtrudeGeometry(sh,{depth:PLASTIC.depth,bevelEnabled:false});geom.translate(0,0,-PLASTIC.depth/2);g.add(new THREE.Mesh(geom,new THREE.MeshStandardMaterial({color:'#40a295',roughness:.65})));}g.position.copy(a);g.rotation.x=angle;return g;
@@ -240,7 +241,7 @@ function rebuildScene(reset=false){
   for(const p of shown){if(p.pose==='spring')continue;const o=meshObject(p);o.applyMatrix4(poseMat(p));group.add(o);}
   if($('showHardware').checked){
    const hardware=detailed?['hinge','pivot','strike'].map(role=>({...m.hardware.find(h=>h.role===role),x:0})):m.hardware;
-   for(const h of hardware){const o=shaft(h);if(h.role==='strike')o.applyMatrix4(poseMat({pose:'lid'}));if(sectioned)o.traverse(c=>{if(c.material)c.material.clippingPlanes=[new THREE.Plane(new THREE.Vector3(m.params.fastener!=='nyloc'?1:-1,0,0),.02)];});group.add(o);}
+   for(const h of hardware){const o=shaft(h);if(h.role===(m.params.latchStyle==='pull'?'pivot':'strike'))o.applyMatrix4(poseMat({pose:'lid'}));if(sectioned)o.traverse(c=>{if(c.material)c.material.clippingPlanes=[new THREE.Plane(new THREE.Vector3(m.params.fastener!=='nyloc'?1:-1,0,0),.02)];});group.add(o);}
    for(const source of detailed?[{...m.springs[0],x:0}]:m.springs)group.add(springMesh(source));
    if(!detailed)for(const h of m.topScrews){let o=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,h.len,24).rotateX(Math.PI/2),new THREE.MeshStandardMaterial({color:'#a9abb8',metalness:.7,roughness:.35}));o.position.set(h.x,h.y,h.z+3-h.len/2);const gg=new THREE.Group();gg.add(o);gg.applyMatrix4(poseMat({pose:'top'}));group.add(gg);}
   }
@@ -268,17 +269,22 @@ function showView(v){
 }
 function validGeometry(m){
  const T=m.tests;
+ if(m.params.latchStyle==='pull'){
+  return T.pull&&T.identification.basePlateOverlap<.05&&T.identification.hookPlateOverlap<.05&&T.identification.openPlateOverlap<.05&&(!m.params.closureLands||T.downTravel&&T.downTravel.front<=m.params.landClearance+.025&&T.downTravel.vertical<=m.params.landClearance+.025)&&(m.params.heightMode!=='z'||T.binFit&&T.binFit.baseOverlap<.05&&T.binFit.lidOverlap<.05&&T.binFit.clearance>=m.params.binClearance-.01)&&T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.01)&&T.endStop.every(x=>x.atRelease<.05&&x.at24>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7)&&T.spring.every(x=>x.actualStop>m.releaseAngle&&x.actualStop<24&&x.min>=5.1&&x.overlap<=.1&&(x.type!=='pen'||x.penGuideOverlap<.01&&x.penGuideVolume>4.5))&&T.closing.every(x=>!x.blocked&&x.maxRequired<m.releaseAngle&&x.camOverlap<.05&&x.releasePath<.05&&x.returnPath<.05)&&T.jigOverlap.every(x=>x<.05);
+ }
  return (!T.identification||T.identification.basePlateOverlap<.05&&T.identification.hookPlateOverlap<.05&&T.identification.openPlateOverlap<.05)&&(!m.params.closureLands||T.downTravel&&T.downTravel.front<=m.params.landClearance+.025&&T.downTravel.vertical<=m.params.landClearance+.025)&&(m.params.heightMode!=='z'||T.binFit&&T.binFit.baseOverlap<.05&&T.binFit.lidOverlap<.05&&T.binFit.clearance>=m.params.binClearance-.01)&&T.closedOverlap<.05&&T.gridFitOverlap<.05&&T.hookClosed.every(a=>a[0]+a[2]+a[4]<.05)&&T.release.every(a=>a<.05)&&T.lidOpen.every(a=>a[1]<.05)&&T.lockedLift.every(a=>a>.1)&&T.stop.every(a=>a>.1)&&T.resting.every(x=>x.pinOverlap<.01&&x.lidOverlap<.01&&x.freeTravel<.7&&x.loadContactY>=(m.params.lowProfile?.4:0.001)&&x.travelOut<x.freeTravel+.002&&x.travelIn>x.freeTravel-.002)&&T.spring.every(x=>x.actualStop>=17.5&&x.actualStop<=22&&x.min>=(x.type==='plastic'?5.7:5.1)&&x.overlap<=.1&&(x.type!=='plastic'||x.seatContact<=1.2)&&(x.type!=='pen'||x.penGuideOverlap<.01&&x.penGuideVolume>4.5))&&T.closing.every(x=>!x.blocked&&x.maxRequired<=15&&x.camOverlap<.05&&!x.camDirectionViolations)&&T.jigOverlap.every(x=>x<.05)&&(m.params.fastener!=='insert'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.receiverWidth>=x.depth+1&&x.engagement>=5&&x.headGap>=.2&&x.sideGap>=.2))&&(m.params.fastener!=='recessed'||T.insertSeats?.length===m.hardware.length&&T.insertSeats.every(x=>x.pilotOverlap<.01&&x.couponPilotOverlap<.01&&x.shaftOverlap<.01&&x.wallMin>=1.6&&x.shoulder>=3.0&&x.tipBeyond>=.5&&x.antiRotation>.1&&x.shoulderContact>.1&&x.headGap>=.2&&x.sideGap>=.2));
 }
 function renderData(){
- const m=model,p=m.params,metrics=$('metrics').querySelectorAll('strong');showLabelSummary(m);
+ const m=model,p=m.params,pull=p.latchStyle==='pull',metrics=$('metrics').querySelectorAll('strong');showLabelSummary(m);
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];for(let q of m.parts)for(let k=0;k<3;k++){min[k]=Math.min(min[k],q.bounds.min[k]);max[k]=Math.max(max[k],q.bounds.max[k]);}
  metrics[0].textContent=dims(max.map((x,i)=>x-min[i]));metrics[1].textContent=fmt(p.ix)+' × '+fmt(p.iy)+' × '+fmt(p.closedClearance)+' mm';metrics[2].textContent='≈ '+Math.round(m.parts.reduce((sum,q)=>sum+q.volume,0)*.001*({'ABS/ASA':1.08,PETG:1.27,PLA:1.24}[p.material]||1.08))+' g '+p.material+' solid';metrics[3].textContent=p.hc+' hinges · '+p.lc+(p.lc===1?' lock':' locks')+(p.fastener==='insert'?' · inserts':'');
+ $('pressLabel').textContent=pull?'Pull latch':'Push latch';$('press').max=m.releaseAngle;
+ $('mechanismHelp').textContent=pull?'The rocker pivots on the lid, with the fixed striker on the base. Reach under each grip, pull it outward to release, then raise the lid with the same grip. With two locks, use both hands; support the base. The spring returns the rocker when released. Do not lift the closed box by the rocker.':'Lower the lid and the steel striker rides the ramp. The captive spring snaps the hook onto the striker. Press the lower thumb paddle to release, then raise the lid. Opening load bears on the rigid hook and stop, not the spring.';
  const valid=!stale&&validGeometry(m);indicate(valid?(renderMs?'Ready · '+(renderMs/1000).toFixed(1)+'s':'Solid model ready'):'Geometry check failed',valid?'good':'bad');const validation=$('validation');
  const notFit=(platePlan?.oversized||[]).map(d=>d.part);
  const allplate=platePlan?.plates.length===1;
  validation.className='validation'+(!valid||notFit.length||platePlan?.oversized.length?' bad':'');
- validation.textContent=valid?'✓ Auto-close cam, 17° push-release, 180° hinge, spring travel and both hard stops checked. Nominal striker play '+fmt(Math.max(...m.tests.resting.map(x=>x.freeTravel)),2)+' mm upward / '+fmt(m.tests.downTravel.front,3)+' mm downward (nominal fixed axes). Nominal pin bore clearance '+fmt(p.pinClearance,2)+' mm diametral (rocker '+fmt(p.rockerClearance,2)+', fixed striker '+fmt(p.strikerClearance,2)+'). Worst nominal one-sided clearance-stack estimate '+fmt(Math.max(...m.tests.resting.map(x=>x.stackOneSided)),2)+' mm, or '+fmt(Math.max(...m.tests.resting.map(x=>x.stackFixedStriker)),2)+' mm if striker fixed. Tune on the printed coupon. '+(p.fastener==='insert'?'Insert pilots and screw clearance checked; test heat-setting on coupon. ':p.fastener==='recessed'?'Hex seat, anti-rotation and shoulder checked; test nut fit on coupon. ':'')+([...(m.tests.springSupport||[]),...(m.tests.pivotSupport||[])].some(s=>s.limited)?'⚠ Very shallow footed base: one or more lower support ramps retain the earlier slope to preserve Gridfinity feet; inspect supports in slicer. ':'Spring-seat and lower pivot-ear supports 50° to the bed.  ')+('Front projection '+fmt(Math.max(...m.tests.projection.map(x=>x.closed)),1)+' mm closed / '+fmt(Math.max(...m.tests.projection.map(x=>x.released)),1)+' mm pressed. ')+(notFit.length?'⚠ Too large for selected bed: '+notFit.map(x=>x.name).join(', ')+'.':platePlan?.oversized.length?'Some parts do not fit with the reserved brim margin.':allplate?'All parts fit one plate.':platePlan.plates.length+' print plates planned.')+(p.baseFloor>p.floor+.01?' Base floor '+fmt(p.baseFloor)+' mm for the 45° foot transition.':''):'Model failed a nominal geometry check. Modify size or clearance; export disabled.';
+ validation.textContent=valid?'✓ Auto-close cam, '+(pull?m.releaseAngle+'° pull-release':'17° push-release')+', 180° hinge, spring travel and both hard stops checked. Nominal striker play '+fmt(Math.max(...m.tests.resting.map(x=>x.freeTravel)),2)+' mm upward / '+fmt(m.tests.downTravel.front,3)+' mm downward (nominal fixed axes). Nominal pin bore clearance '+fmt(p.pinClearance,2)+' mm diametral (rocker '+fmt(p.rockerClearance,2)+', fixed striker '+fmt(p.strikerClearance,2)+'). Worst nominal one-sided clearance-stack estimate '+fmt(Math.max(...m.tests.resting.map(x=>x.stackOneSided)),2)+' mm, or '+fmt(Math.max(...m.tests.resting.map(x=>x.stackFixedStriker)),2)+' mm if striker fixed. Tune on the printed coupon. '+(p.fastener==='insert'?'Insert pilots and screw clearance checked; test heat-setting on coupon. ':p.fastener==='recessed'?'Hex seat, anti-rotation and shoulder checked; test nut fit on coupon. ':'')+([...(m.tests.springSupport||[]),...(m.tests.pivotSupport||[])].some(s=>s.limited)?'⚠ Very shallow footed base: one or more lower support ramps retain the earlier slope to preserve Gridfinity feet; inspect supports in slicer. ':pull?'Rocker exported front-face down; check base/lid supports in your slicer. ':'Spring-seat and lower pivot-ear supports 50° to the bed.  ')+('Front projection '+fmt(Math.max(...m.tests.projection.map(x=>x.closed)),1)+' mm closed / '+fmt(Math.max(...m.tests.projection.map(x=>x.released)),1)+' mm '+(pull?'pulled':'pressed')+'. ')+(notFit.length?'⚠ Too large for selected bed: '+notFit.map(x=>x.name).join(', ')+'.':platePlan?.oversized.length?'Some parts do not fit with the reserved brim margin.':allplate?'All parts fit one plate.':platePlan.plates.length+' print plates planned.')+(p.baseFloor>p.floor+.01?' Base floor '+fmt(p.baseFloor)+' mm for the 45° foot transition.':''):'Model failed a nominal geometry check. Modify size or clearance; export disabled.';
  if(valid&&renderError){$('viewError').hidden=false;$('viewError').textContent='3D preview unavailable. Exports remain available.';}
  const tbody=$('parts');tbody.replaceChildren();
  m.parts.forEach((part,i)=>{
@@ -301,14 +307,14 @@ function renderData(){
  }
  if(p.springType==='plastic'){let chip=document.createElement('span');chip.className='bom-chip';chip.textContent=p.lc+' × printed TPU 95A bow spring (not purchased)';compact.append(chip);}
  const spec=$('springSpec');spec.replaceChildren();const strong=document.createElement('strong');strong.textContent=p.springType==='plastic'?'Printable TPU bow spring':p.springType==='pen'?'Reused click-pen spring':'Steel compression spring';spec.append(strong);
- const small=document.createElement('small');small.textContent=p.springType==='plastic'?'TPU 95A, flat print. Keyed, replaceable bow flexure. No additional purchased spring; force and durability require physical coupon test.':p.springType==='pen'?'Often found in retractable pens (~25 mm long). Measured OD '+fmt(p.penSpringOD,2)+' mm, wire '+fmt(p.penSpringWire,2)+' mm, ID '+fmt(p.penSpringOD-2*p.penSpringWire,2)+' mm. Trim to 10 mm free length and deburr. Cut end over the tapered base guide; original flat end in the rocker. Check force and coil bind on the coupon.':'Ø4.5 × 10 mm, wire Ø0.5 mm. Captive return spring; rigid hook carries opening load.';spec.append(small);
+ const small=document.createElement('small');small.textContent=p.springType==='plastic'?'TPU 95A, flat print. Keyed, replaceable bow flexure. No additional purchased spring; force and durability require physical coupon test.':p.springType==='pen'?'Often found in retractable pens (~25 mm long). Measured OD '+fmt(p.penSpringOD,2)+' mm, wire '+fmt(p.penSpringWire,2)+' mm, ID '+fmt(p.penSpringOD-2*p.penSpringWire,2)+' mm. Trim to 10 mm free length and deburr. Cut end over the tapered '+(pull?'lid':'base')+' guide; original flat end in the rocker. Check force and coil bind on the coupon.':'Ø4.5 × 10 mm, wire Ø0.5 mm. Captive return spring; rigid hook carries opening load.';spec.append(small);
  if(p.springType==='metal'){
   const a=document.createElement('a');a.href='https://www.mateza.eu/e-shop/coil-spring-compression-d-d-4-5-0-5-mm-l-10-mm';a.target='_blank';a.rel='noopener';a.textContent='Mateza · PRUZTL 0,5x04,5-10';source.append('Spring source: ',a,' · 1.81 N/mm, min. working length 5.1 mm. ');
   const b=document.createElement('a');b.href='https://www.leespring.com/compression-specific-new/433341';b.target='_blank';b.rel='noopener';b.textContent='Lee Spring stainless alternative';source.append(b);
   const c=a.cloneNode(true);small.append(' ',c);
  }else if(p.springType==='pen')source.textContent='Reuse a suitable click-pen spring; no catalogue stiffness or durability is assumed. Verify dimensions, seat fit, reliable return and compression below '+fmt(Math.min(...m.tests.spring.map(s=>s.min)),2)+' mm without coil bind (nominal minimum seat gap). Trim safely with eye protection.';else source.textContent='Print spring separately in TPU 95A. Do not print this flexure in rigid PLA or standard ABS; verify return force and fatigue with the coupon.';
  $('copyBom').onclick=async()=>{const text=bomText(m);try{await navigator.clipboard.writeText(text);$('copyBom').textContent='Copied';}catch{let el=document.createElement('textarea');el.value=text;document.body.append(el);el.select();document.execCommand('copy');el.remove();$('copyBom').textContent='Copied';}setTimeout(()=>$('copyBom').textContent='Copy BOM',1300);};
- const note=document.createElement('li');note.textContent=p.lc>1?'Multiple push locks must be pressed together while lifting.':'One centered push lock for single-thumb release.';bm.append(note);
+ const note=document.createElement('li');note.textContent=pull?(p.lc===1?'Reach underneath, pull outward and lift.':'Pull the grips outward and lift together; two locks use both hands.') :p.lc>1?'Multiple push locks must be pressed together while lifting.':'One centered push lock for single-thumb release.';bm.append(note);
  recomputePlan();enabled(valid);
 }
 function download(data,name){if(stale&&!name.endsWith('.json'))return;let b=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);}
@@ -322,7 +328,7 @@ $('preset').onchange=()=>{const p=presets()[$('preset').value];if(p){writeConfig
 $('deletePreset').onclick=()=>{const n=$('preset').value;if(!n)return;const p=presets();if(!confirm('Delete saved project '+n+'?'))return;delete p[n];localStorage.setItem('boxmaker.presets',JSON.stringify(p));refreshPresets();};
 $('exportJson').onclick=()=>download(new Blob([JSON.stringify(readConfig(),null,2)],{type:'application/json'}),safe(config.name)+'.json');
 $('importButton').onclick=()=>$('importFile').click();
-$('importFile').onchange=async()=>{try{const data=JSON.parse(await $('importFile').files[0].text());parameters({...defaults,...data});writeConfig(data);schedule();}catch(e){fail('Invalid project: '+e.message);}finally{$('importFile').value='';}};
+$('importFile').onchange=async()=>{try{const data=JSON.parse(await $('importFile').files[0].text());parameters({...defaults,latchStyle:"push",...data});writeConfig(data);schedule();}catch(e){fail('Invalid project: '+e.message);}finally{$('importFile').value='';}};
 $('download').onclick=()=>{if(model&&!stale)download(bundle(model,false,$('reserveBrim').checked,$('arbitrary').checked,$('centerBed').checked),safe(config.name)+'-print-files.zip');};
 $('couponDownload').onclick=()=>{if(model&&!stale)download(bundle(model,true,$('reserveBrim').checked,$('arbitrary').checked,$('centerBed').checked),safe(config.name)+'-fit-coupons.zip');};
 $('plateDownload').onclick=()=>{const plate=currentPlate();if(plate&&!stale){const data=plateFileData(model,plate);download(make3mf(data.parts,data.positions),safe(config.name)+'-plate-'+plate.number+'.3mf');}};
@@ -350,8 +356,8 @@ $('fitView').onclick=fitCamera;
 $('angle').oninput=()=>{if(animation){clearInterval(animation);animation=null;}autoCam=false;press=0;$('press').value=0;$('pressValue').value='0°';angle=Number($('angle').value);$('angleValue').value=angle+'°';if(view!=='open'){view='open';for(let b of document.querySelectorAll('[data-view]'))b.classList.toggle('active',b.dataset.view==='open');}rebuildScene(false);};
 $('press').oninput=()=>{if(animation){clearInterval(animation);animation=null;}autoCam=false;press=Number($('press').value);$('pressValue').value=fmt(press)+'°';if(view==='print'||view==='exploded'){view='latch';$('cutaway').checked=true;angle=0;for(const b of document.querySelectorAll('[data-view]'))b.classList.toggle('active',b.dataset.view===view);}rebuildScene(false);};
 $('cutaway').onchange=()=>{if($('cutaway').checked&&view!=='latch'){showView('latch');}else rebuildScene(false);};
-$('demoClose').onclick=()=>{if(!model||stale)return;if(animation)clearInterval(animation);view='latch';$('cutaway').checked=true;autoCam=true;press=0;angle=6;for(const b of document.querySelectorAll('[data-view]'))b.classList.toggle('active',b.dataset.view===view);rebuildScene(true);
- const start=performance.now();animation=setInterval(()=>{let t=Math.min(1,(performance.now()-start)/2400);angle=6*(1-t);$('angle').value=angle;$('angleValue').value=fmt(angle)+'°';const r=camRelease(angle);$('press').value=r;$('pressValue').value=fmt(r)+'°';rebuildScene(false);if(t===1){clearInterval(animation);animation=null;autoCam=false;press=0;$('press').value=0;$('pressValue').value='0°';rebuildScene(false);}},70);
+$('demoClose').onclick=()=>{if(!model||stale)return;if(animation)clearInterval(animation);view='latch';$('cutaway').checked=true;autoCam=true;press=0;const startAngle=model.params.latchStyle==="pull"?Math.max(6,model.tests.holdThrough+.5):6;angle=startAngle;for(const b of document.querySelectorAll('[data-view]'))b.classList.toggle('active',b.dataset.view===view);rebuildScene(true);
+ const start=performance.now();animation=setInterval(()=>{let t=Math.min(1,(performance.now()-start)/2400);angle=startAngle*(1-t);$('angle').value=angle;$('angleValue').value=fmt(angle)+'°';const r=camRelease(angle);$('press').value=r;$('pressValue').value=fmt(r)+'°';rebuildScene(false);if(t===1){clearInterval(animation);animation=null;autoCam=false;press=0;$('press').value=0;$('pressValue').value='0°';rebuildScene(false);}},70);
 };
 $('showHardware').onchange=() =>rebuildScene(false);$('showGrid').onchange=()=>rebuildScene(false);
 // Preview height is stored independently from project/preset data.

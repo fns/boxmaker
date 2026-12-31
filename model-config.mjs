@@ -1,10 +1,12 @@
 export const HEATSET={len:5.7,od:4.6,pilotNominal:4.0,depth:6.7,wallMin:1.6,span:30,headGap:.3};
 export const RECESSED={af:5.5,height:4,seatAF:5.75,depth:5.2,span:30,headGap:.3};
 export const GRID_Z={unit:7,lip:4.4,plate:4.65};
-export const defaults={mode:'grid',nx:3,ny:2,innerX:127.6,innerY:85.6,baseH:38,lidH:14,heightMode:'mm',binZ:7,binLip:true,binClearance:1,wall:3.2,floor:3.2,corner:5,chamfer:.6,fit:.3,pinClearance:.2,rockerClearance:.25,strikerClearance:.15,closureLands:true,landClearance:0,lockPlay:.05,gridFit:.15,feet:false,topGrid:false,insideGrid:true,ribs:true,bumper:true,springType:'metal',penSpringOD:4.3,penSpringWire:.4,lowProfile:false,fastener:'nyloc',insertPilot:4.2,hinges:0,latches:0,divX:0,divY:0,bedX:250,bedY:220,bedZ:270,material:'ABS/ASA',baseColor:'#40525c',lidColor:'#667983',latchColor:'#ed8e44',name:'Rugged Box',labelFront:false,labelRear:false,labelLeft:false,labelRight:false,labelTop:false,labelSlot:false,topText:false,labelWidth:40,labelHeight:12,labelSlotThickness:.5,labelFit:.12,labelTextMode:'press-in',labelText:'BOX 01',labelColor:'#e7e4dc'};
+export const defaults={mode:'grid',nx:3,ny:2,innerX:127.6,innerY:85.6,baseH:38,lidH:14,heightMode:'mm',binZ:7,binLip:true,binClearance:1,wall:3.2,floor:3.2,corner:5,chamfer:.6,fit:.3,pinClearance:.2,rockerClearance:.25,strikerClearance:.15,closureLands:true,landClearance:0,lockPlay:.05,gridFit:.15,feet:false,topGrid:false,insideGrid:true,ribs:true,bumper:true,latchStyle:'pull',springType:'metal',penSpringOD:4.3,penSpringWire:.4,lowProfile:false,fastener:'nyloc',insertPilot:4.2,hinges:0,latches:0,divX:0,divY:0,bedX:250,bedY:220,bedZ:270,material:'ABS/ASA',baseColor:'#40525c',lidColor:'#667983',latchColor:'#ed8e44',name:'Rugged Box',labelFront:false,labelRear:false,labelLeft:false,labelRight:false,labelTop:false,labelSlot:false,topText:false,labelWidth:40,labelHeight:12,labelSlotThickness:.5,labelFit:.12,labelTextMode:'press-in',labelText:'BOX 01',labelColor:'#e7e4dc'};
 export function parameters(input={}){
  const p={...defaults,...input}, n=(k,l,h,int=false)=>{let v=Number(p[k]);if(!Number.isFinite(v)||v<l||v>h||(int&&v%1))throw Error(k+': '+l+'–'+h+(int?' egész':'')+' közötti érték szükséges.');return v;};
  p.wall=n('wall',2.8,6);p.floor=n('floor',3,6);p.lidH=n('lidH',13,60);p.corner=n('corner',3.5,10);p.chamfer=n('chamfer',.4,1.2);if(!['metal','pen','plastic'].includes(p.springType))p.springType='metal';if(p.springType==='pen'){p.penSpringOD=n('penSpringOD',4.0,4.5);p.penSpringWire=n('penSpringWire',.30,.50);if(p.penSpringOD-2*p.penSpringWire<3.2-1e-8)throw Error('Pen spring inner diameter must be at least 3.2 mm (OD − 2 × wire).');}if(!['nyloc','recessed','insert'].includes(p.fastener))p.fastener='nyloc';p.insertPilot=n('insertPilot',4.0,4.4);p.fit=n('fit',.2,.65);p.pinClearance=n('pinClearance',.15,.85);p.rockerClearance=n('rockerClearance',.15,.85);p.strikerClearance=n('strikerClearance',.05,.85);p.landClearance=n('landClearance',0,.3);p.lockPlay=n('lockPlay',.03,.5);p.gridFit=n('gridFit',.05,.22);
+ if(!['pull','push'].includes(p.latchStyle))throw Error('Choose a latch mechanism.');
+ if(p.latchStyle==='pull'&&(p.fastener!=='nyloc'||p.lowProfile||p.springType==='plastic'))throw Error('V5 pull release currently uses standard profile, Nyloc nuts and a coil spring. Select the legacy push latch for recessed nuts, inserts, low profile or printed TPU spring.');
  p.nx=n('nx',1,7,true);p.ny=n('ny',1,7,true);p.innerX=n('innerX',43,320);p.innerY=n('innerY',43,320);
  const ix=p.mode==='grid'?p.nx*42+1.6:p.innerX, iy=p.mode==='grid'?p.ny*42+1.6:p.innerY;
  const nx=Math.floor((ix-1.6+1e-6)/42),ny=Math.floor((iy-1.6+1e-6)/42);
@@ -41,8 +43,8 @@ export function parameters(input={}){
  return {...p,binHeight,closedClearance,topHardware,ix,iy,nx,ny,W,D,H,L,gap,footRamp,baseFloor,hc,lc,hxs:spread(hc,pinSpan),lxs:spread(lc,pinSpan)};
 }
 export function printMesh(part){
- const v=part.vertices.slice(), type=part.pose;
- for(let i=0;i<v.length;i+=3){let x=v[i],y=v[i+1],z=v[i+2];if(type==='lid'){v[i+1]=-y;v[i+2]=-z;}else if(type==='latch'){v[i]=y;v[i+1]=z;v[i+2]=x;}}
+ const v=part.vertices.slice(), type=part.printPose||part.pose;
+ for(let i=0;i<v.length;i+=3){let x=v[i],y=v[i+1],z=v[i+2];if(type==='lid'){v[i+1]=-y;v[i+2]=-z;}else if(type==='pull-latch'){v[i]=x;v[i+1]=z;v[i+2]=-y;}else if(type==='latch'){v[i]=y;v[i+1]=z;v[i+2]=x;}}
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
  for(let i=0;i<v.length;i++) {let j=i%3;min[j]=Math.min(min[j],v[i]);max[j]=Math.max(max[j],v[i]);}
  for(let i=0;i<v.length;i++)v[i]-=min[i%3];

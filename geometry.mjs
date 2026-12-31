@@ -1,6 +1,6 @@
 import {PLASTIC,plasticProfiles} from './plastic.mjs';
 import Module from './node_modules/manifold-3d/manifold.js';
-import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.17';
+import {defaults,parameters,printMesh,HEATSET,RECESSED} from './model-config.mjs?v=2.19';
 export {defaults,parameters,printMesh};
 const mod=await Module(); mod.setup();
 const {Manifold:M,CrossSection:C}=mod;
@@ -440,11 +440,12 @@ function topIdentification({p,s,lid,roof,lidZ}){
 export function generate(input={},verify=false){
  const p=parameters(input),s=scope(),{t,tr,rot,un,sub,inter,cube,slab,hull,loft,cylinder,xcyl,prism,sphere,orient,clear,poly,extr}=s;
  const {W,D,H,L,wall:w,floor:f,corner:r,gap,fit,nx,ny}=p, rear=-D/2,front=D/2, hingeY=rear-7.5,hingeZ=H+gap/2,lidZ=H+gap,roof=lidZ+L;
+ const pull=p.latchStyle==='pull';
  const lockFront=front-(p.lowProfile?.6:0);
- const pivotY=lockFront+6.2,pivotZ=H-12,strikeY=lockFront+8.4-(p.lowProfile?1.0:0),strikeZ=lidZ+6.4, armW=12, sideGap=fit, earW=5.8, boreR=1.5+p.pinClearance/2;
+ const pivotY=lockFront+6.2,pivotZ=pull?lidZ+6.6:H-12,strikeY=lockFront+8.4-(p.lowProfile?1.0:0),strikeZ=pull?H-6.4:lidZ+6.4, armW=12, sideGap=fit, earW=5.8, boreR=1.5+p.pinClearance/2;
  const insert=p.fastener==='insert',recessed=p.fastener==='recessed',receiverMode=insert||recessed;
  const hexPoints=(y,z,af,theta=0)=>Array.from({length:6},(_,i)=>[y+af/Math.sqrt(3)*Math.cos(i*Math.PI/3+theta),z+af/Math.sqrt(3)*Math.sin(i*Math.PI/3+theta)]);
- const releaseAngle=17, springZ=pivotZ-9.5,plastic=p.springType==='plastic',pen=p.springType==='pen',springA=[lockFront+(plastic?.10:.20),springZ],springB=[lockFront+(plastic?9.20:8.60),springZ],springOD=pen?p.penSpringOD:4.5,springWire=pen?p.penSpringWire:.5,springID=springOD-2*springWire,springFree=plastic?PLASTIC.free:10,springSolid=plastic?PLASTIC.minWorking:pen?null:3.75,springRate=plastic||pen?null:1.511;
+ const releaseAngle=pull?21:17, springZ=pivotZ+(pull?6.5:-9.5),plastic=p.springType==='plastic',pen=p.springType==='pen',springA=[lockFront+(plastic?.10:.20),springZ],springB=[lockFront+(plastic?9.20:8.60),springZ],springOD=pen?p.penSpringOD:4.5,springWire=pen?p.penSpringWire:.5,springID=springOD-2*springWire,springFree=plastic?PLASTIC.free:10,springSolid=plastic?PLASTIC.minWorking:pen?null:3.75,springRate=plastic||pen?null:1.511;
  const plasticSolid=(x,a,b,len=springFree)=>{
   const prof=plasticProfiles(len), pieces=prof.beams.map(q=>extr(poly(q),PLASTIC.depth,-PLASTIC.depth/2));
   // Chamfer the seating edges in Z/Y so the pads can articulate against the tilted sockets.
@@ -598,6 +599,49 @@ export function generate(input={},verify=false){
   return prism([[yi,root],[yo,lo],[yo,hi],[yi,hi]],x,width);
  }
 
+ if(pull){
+ // Pull-to-release V5. The pivot rides on the lid; the fixed striker
+ // is on the body. Z-reflected capture ramp, shorter upper spring lever.
+ for(const x of p.lxs){
+  const offs=armW/2+sideGap+earW/2,P=pivotY,Z=pivotZ,S=strikeY,T=Z-strikeZ;
+  const ip=(pts,w=armW,xc=x)=>prism(pts.map(([y,u])=>[y,Z-u]),xc,w);
+  pinHardware(x,pivotY,pivotZ,'pivot',armW,earW,5.6); pinHardware(x,strikeY,strikeZ,'strike',armW,earW,4.7);
+  for(const side of [-1,1]){
+   lplus.push(ear(x+side*offs,earW,pivotY,pivotZ,lockFront,-1,5.6,2.1,false,boreR));
+   bplus.push(ear(x+side*offs,earW,strikeY,strikeZ,lockFront,1,4.7,5,false,1.5+p.strikerClearance/2));
+  }
+  // Original axial compression spring, above the pivot; the spring always closes.
+  const seatR=pen?springOD/2+.35:2.6;
+  lplus.push(sub(prism([[lockFront-.7,springZ-3.1],[lockFront+2.35,springZ-3.1],[lockFront+2.35,springZ+2.7],[lockFront-.7,roof-.25]],x,8),xcyl(5.7,armW+2,x,P,Z)));
+  const pocket=un(yCylinder(seatR,2.2,x,lockFront+1.3,springZ),yCone(seatR,seatR+.45,.5,x,lockFront+1.9,springZ));
+  springHoles.push(pen?sub(pocket,penGuide(x)):pocket);
+  // The upper rocker contacts these two broad lid-side stops on deliberate release.
+  for(const side of [-1,1])lplus.push(ip([[lockFront-.7,-10.0],[lockFront+2.90,-9.6],[lockFront+2.90,-7.2],[lockFront-.7,-6.3]],3.0,x+side*4.5));
+  // Fixed closing stop on the lid behind the lower rocker neck, clear of the bearing.
+  const stopLow=4.6,stopHigh=6.3;
+  lplus.push(sub(ip([[lockFront-.8,1.0],[P+.49,stopLow],[P+.49,stopHigh],[lockFront-.8,stopHigh]],armW-1.2),xcyl(5.65,armW+2,x,P,Z)));
+  const topGap=p.lockPlay,rockerR=1.5+p.rockerClearance/2;
+  const outline=ip([[P-3.9,-4.0],[P+4.4,-4.0],[P+6.0,1.5],[S+5.0,T-4.0],[S+5.0,T+7.1],[S+4.4,T+7.7],[S+5.0-1.5*8.0/5.4,T+7.7],[S-3.0,T+3.8],[S-3.0,T-2.5],[P+.7,6.0]]);
+  const upper=ip([[P+.3,-9.5],[P+1.0,-10.0],[P+4.8,-10.0],[P+5.7,-9.1],[P+5.7,-3.5],[P+4.5,-2.8],[P+.3,-2.8]]);
+  const printSpine=ip([[P+3.9,-10],[P+7.5,-10],[P+7.5,T+7.1],[P+6.7,T+7.7],[P+6.35,T+7.7],[P+6.35,T-4],[P+3.9,1.5]]);
+  // Finger pad under the hook: 12 mm grip, angled underside, no extra part.
+  const grip=ip([[P+1.6,T+6.3],[P+6.2,T+6.3],[P+7.5,T+7.0],[P+7.5,T+9.4],[P+6.7,T+10.2],[P+2.3,T+10.2],[P+1.6,T+9.2]],12);
+  let arm=un(outline,xcyl(5.35,armW,x,P,Z),upper,printSpine,grip);
+  const slot=ip([[S-12,T-1.65],[S+.7,T-1.65],[S+2.3,T-1.5],[S+2.3,T+.85],[S+1.7,T+1.5+topGap],[S-12,T+1.5+topGap]],armW+2);
+  arm=sub(arm,slot,xcyl(rockerR,armW+2,x,P,Z),leadIn(x,armW,P,Z,rockerR));
+  // The reflected capture surface needs the same rotary pin-path relief as the original.
+  if(topGap<.14){const moving=xcyl(1.52,armW+2,x,S,strikeZ),path=un(Array.from({length:47},(_,i)=>orient(moving,-i*.5,P,Z)));const limit=cube([armW+4,30,10],[x,S+.3-15,strikeZ-3]);arm=sub(arm,inter(path,limit));}
+  // Preserve the stock closing pocket; the striker motion sweep is measured below.
+  arm=sub(arm,yCylinder(2.65,8.35,x,lockFront+4.42,springZ),yCone(3.2,2.65,.65,x,lockFront+6.35,springZ));
+  // Swept spring clearance in rocker-local coordinates, retaining the seating plane.
+  const sweep=un(Array.from({length:29},(_,i)=>{const a=i,b=transformYZ(springB,a),dy=b[0]-springA[0],dz=b[1]-springA[1],len=Math.hypot(dy,dz),theta=Math.atan2(-dy,dz)*180/Math.PI,center=[x,(springA[0]+b[0])/2,(springA[1]+b[1])/2];return orient(tr(rot(t(M.cylinder(len-.18,2.4,2.4,48,true)),[theta,0,0]),center),-a,P,Z);}));
+  arm=sub(arm,sweep);
+  const rs=rockerR*Math.sin(50*Math.PI/180),ry=-rockerR*Math.cos(50*Math.PI/180);
+  arm=sub(arm,ip([[P+ry,-rs],[P+ry-Math.tan(50*Math.PI/180)*rs,0],[P+ry,rs]],armW+2));
+  springs.push({type:p.springType,x,a:springA,b:springB,od:springOD,free:springFree,solid:springSolid,rate:springRate,wire:springWire});
+  hookParts.push({s:arm,x,pivotY:P,pivotZ:Z,strikeY:S,strikeZ:strikeZ});
+ }
+ }else{
  for(const x of p.lxs){
   const offs=armW/2+sideGap+earW/2;
   const hp=pinHardware(x,pivotY,pivotZ,'pivot',armW,earW,p.lowProfile?6.3:7.2),hs=pinHardware(x,strikeY,strikeZ,'strike',armW,earW,recessed?5.8:5.3);
@@ -654,9 +698,10 @@ export function generate(input={},verify=false){
   springs.push({type:p.springType,x,a:springA,b:springB,od:springOD,free:springFree,solid:springSolid,rate:springRate,wire:springWire});
   hookParts.push({s:arm,x,pivotY:P,pivotZ:Z,strikeY:S,strikeZ:T});
  }
+ }
  hardware.sort((a,b)=>(a.role==='hinge')-(b.role==='hinge'));
  base=un(base,bplus);lid=un(lid,lplus);
- if(springHoles.length)base=sub(base,springHoles);
+ if(springHoles.length){if(pull)lid=sub(lid,springHoles);else base=sub(base,springHoles);}
  // Custom partitions, anchored to floor and inner shell; exclusive with the inside grid.
  if(p.divX||p.divY){
   const parts=[];
@@ -692,7 +737,7 @@ export function generate(input={},verify=false){
   const v=[],idx=new Map(),tri=[];
   for(let i of m.triVerts){const c=canon(i);if(!idx.has(c)){idx.set(c,v.length/3);v.push(...m.vertProperties.subarray(c*m.numProp,c*m.numProp+3));}tri.push(idx.get(c));}
   const vertices=new Float32Array(v),indices=new Uint32Array(tri);
-  return {name,color,pose,vertices,indices,volume:solid.volume(),bounds:solid.boundingBox(),components};
+  return {name,color,pose,...(pull&&pose==='latch'?{printPose:'pull-latch'}:{}),vertices,indices,volume:solid.volume(),bounds:solid.boundingBox(),components};
  };
  try{
  // Keep the existing motion-test coupon identical: identification is cosmetic
@@ -705,7 +750,7 @@ export function generate(input={},verify=false){
  if(p.topText){
   const q=topIdentification({p,s,lid,roof,lidZ});lid=q.lid;labelPlate=q.plate||null;labelPocketCoupon=q.coupon||null;labels.push(...q.labels);labelWarnings.push(...(q.warnings||[]));
  }
- const parts=[mesh(base,'Base',p.baseColor),mesh(lid,'Lid',p.lidColor,'lid'),...hookParts.map((a,i)=>mesh(a.s,'Latch '+(i+1),p.latchColor,'latch'))];
+ const parts=[mesh(base,'Base',p.baseColor),mesh(lid,'Lid',p.lidColor,'lid'),...hookParts.map((a,i)=>mesh(a.s,(pull?'Pull rocker ':'Latch ')+(i+1),p.latchColor,'latch'))];
  if(labelPlate)parts.push(mesh(labelPlate,'Top identification plate',p.labelColor,'label'));
  if(top)parts.push(mesh(top,'Top Gridfinity',p.lidColor,'top'));
  if(plastic)plasticParts.forEach((v,i)=>parts.push(mesh(v,'TPU spring '+(i+1),'#40a295','spring')));
@@ -721,13 +766,13 @@ export function generate(input={},verify=false){
  const baseJig=un(trim(mechanicalBase,baseCutH,hx),trim(mechanicalBase,baseCutL,lx),cube([17,D-1,3.2],[0,0,bottom+1.6]));
  const lidJig=un(trim(mechanicalLid,cutH,hx),trim(mechanicalLid,cutL,lx),cube([17,D-1,Math.min(f,3.2)],[0,0,roof-Math.min(f,3.2)/2]));
  const hookJig=tr(hookParts[0].s,[-lx,0,0]);
- const coupons=[mesh(baseJig,'V2 Base motion coupon',p.baseColor),mesh(lidJig,'V2 Lid motion coupon',p.lidColor,'lid'),mesh(hookJig,'V2 Push latch coupon',p.latchColor,'latch')];
+ const coupons=[mesh(baseJig,pull?'V5 Base motion coupon':'V2 Base motion coupon',p.baseColor),mesh(lidJig,pull?'V5 Lid motion coupon':'V2 Lid motion coupon',p.lidColor,'lid'),mesh(hookJig,pull?'V5 Pull latch coupon':'V2 Push latch coupon',p.latchColor,'latch')];
  if(plastic)coupons.push(mesh(tr(plasticParts[0],[-lx,0,0]),'TPU bow spring coupon','#40a295','spring'));
  if(labelPocketCoupon&&labelPlate){coupons.push(mesh(labelPocketCoupon,'Top ID pocket fit coupon',p.lidColor,'lid'));coupons.push(mesh(labelPlate,'Top ID plaque fit coupon',p.labelColor,'label'));}
  // True closed-solid sectional view; it is visualization only, never exported as a print part.
  const half=cube([50,D+50,H+L+40],[receiverMode?25:-25,0,(H+L)/2]);
  const section=[mesh(inter(baseJig,half),'Base section',p.baseColor),mesh(inter(lidJig,half),'Lid section',p.lidColor,'lid'),mesh(inter(hookJig,half),'Rocker section',p.latchColor,'latch')];
- const projections=hookParts.map(a=>({closed:Math.max(a.s.boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front,released:Math.max(orient(a.s,-releaseAngle,pivotY,pivotZ).boundingBox().max[1],pivotY+(p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front}));
+ const projections=hookParts.map(a=>({closed:Math.max(a.s.boundingBox().max[1],pivotY+(pull?5.6:p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front,released:Math.max(orient(a.s,pull?releaseAngle:-releaseAngle,pivotY,pivotZ).boundingBox().max[1],pivotY+(pull?5.6:p.lowProfile?6.3:7.2),strikeY+(recessed?5.8:insert?5.3:4.7))-front}));
  const tests={identification:{basePlateOverlap:labelPlate?inter(base,labelPlate).volume():0,lidPlateOverlap:labelPlate?inter(lid,labelPlate).volume():0,hookPlateOverlap:labelPlate?Math.max(...hookParts.map(h=>inter(h.s,labelPlate).volume())):0,openPlateOverlap:0},springSupport,pivotSupport,projection:projections,gridFitOverlap:p.insideGrid?inter(gridBlock(bf,0,false),tr(foot(gridPts[0][0],gridPts[0][1]),[0,0,bf+4.75])).volume():0,closedBounds:inter(base,lid).boundingBox(),closedOverlap:inter(base,lid).volume(),hookClosed:[],release:[],lidOpen:[],lockedLift:[],stop:[],endStop:[],spring:[],closing:[],jigOverlap:[],insertSeats:[]};
  if(verify){
  // Nominal downward motion tested around rear hinge and by vertical translation.
@@ -748,6 +793,70 @@ export function generate(input={},verify=false){
   const shoulderContact=h.type==='recessed'?inter(part,prism(hexPoints(h.y,h.z,h.nutAF),face-h.seatDepth-.2,.3)).volume():null;
   tests.insertSeats.push({antiRotation,shoulderContact,role:h.role,type:h.type,tipBeyond:h.tipBeyond,shoulder:h.shoulder,depth:h.seatDepth,wallMin:h.wallMin,receiverWidth:h.receiverWidth,engagement:h.engagement,headGap:h.headGap,sideGap:h.sideGap,pilotOverlap:inter(part,pilotGauge).volume(),couponPilotOverlap:inter(jigPart,tr(pilotGauge,[-h.x,0,0])).volume(),shaftOverlap:inter(part,shaftGauge).volume()+(rotor?inter(rotor,shaftGauge).volume():0)});
  }
+ if(pull){
+ // V5 pivot and its spring move with the lid, while the striker stays on the base.
+ // Validate the actual generated solids, rather than the prototype coupon.
+ const v=(a,b)=>inter(a,b).volume();
+ const openSamples=[...Array.from({length:10},(_,i)=>i*.025),...Array.from({length:40},(_,i)=>(i+1)*.25),...Array.from({length:34},(_,i)=>15+i*5)];
+ tests.pull=true;tests.resting=[];tests.holdThrough=0;
+ for(const a of hookParts){
+  const at=d=>orient(a.s,d,pivotY,pivotZ);
+  const local=cube([armW+2*earW+2*fit+3,D+70,H+L+45],[a.x,0,(H+L)/2]);
+  const b=inter(base,local),l=inter(lid,local),pin=xcyl(1.5,armW+2*fit,a.x,strikeY,strikeZ);
+  const rAt=(d,ang)=>orient(at(d),ang,hingeY,hingeZ);
+  const volume=(d,ang)=>v(rAt(d,ang),pin);
+  const clear=(d,ang)=>Math.max(v(rAt(d,ang),b),volume(d,ang));
+  const lvol=d=>v(at(d),l);
+  tests.hookClosed.push([v(a.s,b),inter(a.s,b).boundingBox(),lvol(0),inter(a.s,l).boundingBox(),v(a.s,pin)]);
+  tests.release.push(Math.max(...Array.from({length:43},(_,i)=>Math.max(clear(i*.5,0),lvol(i*.5)))));
+  const lock=volume(0,.8);tests.lockedLift.push(lock);
+  tests.stop.push(lvol(-2));
+  let outStop=24;for(let d=releaseAngle;d<=24;d+=.25)if(lvol(d)>.002){outStop=d;break;}
+  tests.endStop.push({atRelease:lvol(releaseAngle),at24:lvol(24)});
+  let lo=0,hi=.8;for(let j=0;j<12;j++){const d=(lo+hi)/2;if(volume(0,d)>.002)hi=d;else lo=d;}
+  const freeTravel=(strikeY-hingeY)*Math.sin(hi*Math.PI/180);
+  tests.resting.push({angle:0,pinOverlap:volume(0,0),lidOverlap:lvol(0),freeTravel,stackOneSided:freeTravel+p.pinClearance+p.rockerClearance/2+p.strikerClearance/2,stackFixedStriker:freeTravel+p.pinClearance+p.rockerClearance/2});
+  let springOverlap=0,penGuideOverlap=0,lengths=[];
+  for(let d=0;d<=outStop;d+=.5){
+   const b1=transformYZ(springB,d),dy=b1[0]-springA[0],dz=b1[1]-springA[1],len=Math.hypot(dy,dz),theta=Math.atan2(-dy,dz)*180/Math.PI,center=[a.x,(springA[0]+b1[0])/2,(springA[1]+b1[1])/2];
+   const env=(length,rad)=>tr(rot(t(M.cylinder(length,rad,rad,48,true)),[theta,0,0]),center);
+   const active=sub(env(len-1.6,springOD/2),env(len+EPS,springID/2));
+   springOverlap=Math.max(springOverlap,v(active,l),v(active,at(d)));
+   if(pen)penGuideOverlap=Math.max(penGuideOverlap,v(penGuide(a.x),sub(env(len,springOD/2),env(len+EPS,springID/2))));
+   lengths.push(len);
+  }
+  tests.spring.push({closed:lengths[0],released:lengths[releaseAngle*2],min:Math.min(...lengths),actualStop:outStop,overlap:springOverlap,preload:springRate==null?null:(springFree-lengths[0])*springRate,releaseForce:springRate==null?null:(springFree-lengths[releaseAngle*2])*springRate,type:p.springType,...(pen?{penGuideOverlap,penGuideVolume:v(l,penGuide(a.x))}: {})});
+  let sweep=[],blocked=0,maxRequired=0,camOverlap=0,holdThrough=0,releasePath=0,returnPath=0,snapAt=0,snapFound=false;
+  // Released rocker must remain clear while the lid opens; after the full
+  // return sweep is clear, the spring may return the rocker to its closed pose.
+  for(const ang of openSamples){
+   const released=clear(releaseAngle,ang);
+   releasePath=Math.max(releasePath,released);
+
+   if(ang<=15){
+    const returnOverlap=Math.max(...Array.from({length:22},(_,i)=>clear(i,ang)));
+    if(returnOverlap>.01){holdThrough=ang;snapFound=true;}else if(!snapFound)snapAt=ang;
+   }
+   if(ang>0&&ang<=15){
+    let d=0;
+    if(volume(0,ang)>.002){
+     if(volume(releaseAngle,ang)>.002){blocked++;sweep.push([ang,null]);continue;}
+     let lo=0,hi=releaseAngle;for(let j=0;j<9;j++){const m=(lo+hi)/2;if(volume(m,ang)>.002)lo=m;else hi=m;}d=Math.min(releaseAngle,hi+.15);
+    }
+    camOverlap=Math.max(camOverlap,clear(d,ang),lvol(d));maxRequired=Math.max(maxRequired,d);sweep.push([ang,d]);
+   }
+  }
+  for(const ang of openSamples.filter(x=>x>holdThrough))returnPath=Math.max(returnPath,clear(0,ang));
+  tests.holdThrough=Math.max(tests.holdThrough,holdThrough);
+  tests.closing.push({blocked,maxRequired,camOverlap,snapAt,sweep:[[0,0],...sweep],releasePath,returnPath,holdThrough});
+ }
+ for(const ang of openSamples){
+  const opened=orient(lid,ang,hingeY,hingeZ);
+  let overlap=v(base,opened);if(top)overlap=Math.max(overlap,v(base,orient(top,ang,hingeY,hingeZ)));
+  if(labelPlate){const o=orient(labelPlate,ang,hingeY,hingeZ);const q=Math.max(v(base,o),...hookParts.map(h=>v(o,orient(orient(h.s,releaseAngle,pivotY,pivotZ),ang,hingeY,hingeZ))));tests.identification.openPlateOverlap=Math.max(tests.identification.openPlateOverlap,q);overlap=Math.max(overlap,q);}
+  tests.lidOpen.push([ang,overlap]);tests.jigOverlap.push(v(baseJig,orient(lidJig,ang,hingeY,hingeZ)));
+ }
+ }else{
  for(let a of hookParts){
   const pin=xcyl(1.5,armW+sideGap*2,a.x,strikeY,strikeZ);
   tests.hookClosed.push([inter(a.s,base).volume(),inter(a.s,base).boundingBox(),inter(a.s,lid).volume(),inter(a.s,lid).boundingBox(),inter(a.s,pin).volume()]);
@@ -807,6 +916,7 @@ export function generate(input={},verify=false){
   if(labelPlate){const moving=orient(labelPlate,a,hingeY,hingeZ),collision=Math.max(inter(base,moving).volume(),...hookParts.map(h=>inter(moving,orient(h.s,-releaseAngle,pivotY,pivotZ)).volume()));tests.identification.openPlateOverlap=Math.max(tests.identification.openPlateOverlap,collision);v=Math.max(v,collision);}
   for(let h of hookParts)v=Math.max(v,inter(open,orient(h.s,-releaseAngle,pivotY,pivotZ)).volume());
   tests.lidOpen.push([a,v]);
+ }
  }
  }
  return {params:p,parts,coupons,section,hardware,springs,releaseAngle,topScrews,labels,labelWarnings,hinge:{y:hingeY,z:hingeZ},pivot:{y:pivotY,z:pivotZ},tests};
