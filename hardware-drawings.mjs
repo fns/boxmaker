@@ -1,4 +1,4 @@
-import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.19';
+import {SUPPLIERS,hardwareBOM} from './bom.mjs?v=2.24';
 const line=(x1,y1,x2,y2,ex='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${ex}/>`;
 const text=(x,y,t,ex='')=>`<text x="${x}" y="${y}" ${ex}>${t}</text>`;
 const rect=(x,y,w,h,ex='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" ${ex}/>`;
@@ -82,8 +82,8 @@ export function drawings(m){
  if(p.fastener==='insert')out.push({id:'m3insert',title:m.hardware.length+' × CNC Kitchen M3 × 5.7 insert',url:SUPPLIERS.insert,svg:wrap(insert(p.insertPilot),'CNC Kitchen M3 × 5.7 heat-set insert','m3insert')});
  else out.push({id:'m3nyloc',title:m.hardware.length+' × M3 Nyloc',url:SUPPLIERS.nyloc,svg:wrap(nut(true),'M3 DIN 985 lock nut','m3nyloc')});
  if(p.fastener==='recessed')out.push({id:'m3hexseat',title:'Printed recessed hex seat · 5.75 AF × 5.2',url:SUPPLIERS.nyloc,svg:wrap(recessedSeat(),'Recessed DIN 985 hex seat and screw tip','m3hexseat')});
- if(p.springType==='metal')out.push({id:'coil',title:p.lc+' × Compression spring',url:SUPPLIERS.spring,svg:wrap(spring(),'4.5 × 10 compression spring wire 0.5','coil')});
- if(p.springType==='pen')out.push({id:'pen-coil',title:p.lc+' × Reused pen spring (target size)',url:null,svg:wrap(spring(true,p.penSpringOD,p.penSpringWire),'Reused pen spring measured OD '+p.penSpringOD.toFixed(2)+' mm × 10 mm free','pen-coil')});
+ if(p.latchStyle!=='snap'&&p.springType==='metal')out.push({id:'coil',title:p.lc+' × Compression spring',url:SUPPLIERS.spring,svg:wrap(spring(),'4.5 × 10 compression spring wire 0.5','coil')});
+ if(p.latchStyle!=='snap'&&p.springType==='pen')out.push({id:'pen-coil',title:p.lc+' × Reused pen spring (target size)',url:null,svg:wrap(spring(true,p.penSpringOD,p.penSpringWire),'Reused pen spring measured OD '+p.penSpringOD.toFixed(2)+' mm × 10 mm free','pen-coil')});
  for(const len of [...new Set(m.topScrews.map(x=>x.len))]){
   const n=m.topScrews.filter(x=>x.len===len).length,id='csk'+len;
   out.push({id,title:n+' × M3 × '+len+' countersunk screw',url:len===10?SUPPLIERS.csk10:SUPPLIERS.csk12,svg:wrap(screw(len,true),'M3 DIN 7991 countersunk screw',id)});

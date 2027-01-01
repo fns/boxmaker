@@ -83,3 +83,10 @@ for(const p of [{labelTop:true,topGrid:true},{topText:true,topGrid:true},{labelT
 
 // V5 regression matrix (legacy cases above remain unchanged).
 await import('./test-pull.mjs');
+
+// Full-height divider regression.
+await import("./test-dividers.mjs");
+
+await import("./test-seal.mjs");
+
+await import("./test-snap.mjs");
